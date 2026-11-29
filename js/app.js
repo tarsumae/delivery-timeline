@@ -9,9 +9,12 @@ import {
   newestDate,
   normalize,
   shortDate,
+  mapStopsForZone,
 } from "./timeline.js";
 
 const STORAGE_KEY = "delivery-timeline.v1.password";
+// 주소 목록은 잠시 숨김. 복구하려면 true로 바꾸고 index.html #list-pane의 hidden을 뺀다.
+const SHOW_ADDRESS_LIST = false;
 const STOP_ZOOM = 17;
 
 const state = {
@@ -211,6 +214,12 @@ function summaryText(view) {
 }
 
 function renderList(view) {
+  // 목록 숨김: 아래 본문은 그대로 두고 입구에서만 막는다.
+  if (!SHOW_ADDRESS_LIST) {
+    if (summaryEl) summaryEl.textContent = "";
+    if (listEl) listEl.replaceChildren();
+    return;
+  }
   summaryEl.textContent = summaryText(view);
   listEl.replaceChildren();
   if (view.mode === "day") {
@@ -294,13 +303,17 @@ function render({ fit = false, scrollList = false } = {}) {
   syncToggles();
   syncFiltersButton();
   renderList(state.view);
-  if (scrollList) listPane.scrollTop = 0;
+  if (SHOW_ADDRESS_LIST && scrollList && listPane) listPane.scrollTop = 0;
   if (state.selectedId && !findStop(state.selectedId)) {
     state.selectedId = null;
     mapCtl.closeInfo();
   }
   markSelected();
   mapCtl.sync(state.view, { fit });
+}
+
+function stopsForMap(view) {
+  return mapStopsForZone((view && view.stops) || []);
 }
 
 const mapCtl = {
@@ -481,12 +494,13 @@ const mapCtl = {
         }));
       }
     }
-    for (const stop of view.stops) {
+    this.mapStops = stopsForMap(view);
+    for (const stop of this.mapStops) {
       const marker = new naver.maps.Marker({
         position: new naver.maps.LatLng(stop.lat, stop.lon),
         map: this.map,
-        zIndex: 10,
-        icon: dotIcon(stop),
+        zIndex: stop.representative ? 12 : 10,
+        icon: stop.representative ? repIcon(stop) : dotIcon(stop),
       });
       naver.maps.Event.addListener(marker, "click", () => selectStop(stop.id, { zoom: false }));
       this.markers.push(marker);
@@ -498,8 +512,9 @@ const mapCtl = {
     schemaInfo.hidden = true;
     const width = Math.max(schemaEl.clientWidth, mapPane.clientWidth, 1);
     const height = Math.max(schemaEl.clientHeight, mapPane.clientHeight, 1);
-    if (!view.stops.length) return;
-    const points = view.stops.map((stop) => ({ lat: stop.lat, lon: stop.lon }));
+    const mapStops = stopsForMap(view);
+    if (!mapStops.length) return;
+    const points = mapStops.map((stop) => ({ lat: stop.lat, lon: stop.lon }));
     if (state.showPath) {
       for (const path of view.paths) {
         for (const pair of path.path) points.push({ lat: pair[0], lon: pair[1] });
@@ -525,11 +540,11 @@ const mapCtl = {
       }
       schemaEl.append(svg);
     }
-    const placed = separatePoints(view.stops.map((stop) => proj(stop)), 40).map((point) => ({
+    const placed = separatePoints(mapStops.map((stop) => proj(stop)), 40).map((point) => ({
       x: Math.min(width - 22, Math.max(22, point.x)),
       y: Math.min(height - 22, Math.max(46, point.y)),
     }));
-    view.stops.forEach((stop, index) => {
+    mapStops.forEach((stop, index) => {
       const model = infoModel(stop);
       const point = placed[index];
       const button = document.createElement("button");
@@ -549,17 +564,18 @@ const mapCtl = {
   },
 
   fit(view) {
-    if (!view.stops.length) return;
+    const mapStops = this.mapStops || stopsForMap(view);
+    if (!mapStops.length) return;
     if (this.backend === "naver") {
-      if (view.stops.length === 1) {
-        const only = view.stops[0];
+      if (mapStops.length === 1) {
+        const only = mapStops[0];
         this.map.setCenter(new naver.maps.LatLng(only.lat, only.lon));
         this.map.setZoom(16);
         return;
       }
-      const first = new naver.maps.LatLng(view.stops[0].lat, view.stops[0].lon);
+      const first = new naver.maps.LatLng(mapStops[0].lat, mapStops[0].lon);
       const bounds = new naver.maps.LatLngBounds(first, first);
-      for (const stop of view.stops.slice(1)) {
+      for (const stop of mapStops.slice(1)) {
         bounds.extend(new naver.maps.LatLng(stop.lat, stop.lon));
       }
       try {
@@ -578,8 +594,9 @@ const mapCtl = {
       button.classList.toggle("is-selected", on);
     }
     if (this.backend === "naver") {
+      const mapStops = this.mapStops || [];
       this.markers.forEach((marker, index) => {
-        const stop = state.view && state.view.stops[index];
+        const stop = mapStops[index];
         if (stop && marker.setZIndex) marker.setZIndex(stop.id === state.selectedId ? 20 : 10);
       });
     }
@@ -595,7 +612,8 @@ const mapCtl = {
           this.map.setZoom(STOP_ZOOM);
         }
       }
-      const marker = this.markers[state.view.stops.findIndex((item) => item.id === stop.id)] || null;
+      const list = this.mapStops || state.view.stops;
+      const marker = this.markers[list.findIndex((item) => item.id === stop.id)] || null;
       this.info.setContent(sizedInfoHtml(stop));
       if (marker) this.info.open(this.map, marker);
       else this.info.open(this.map, position);
@@ -654,6 +672,35 @@ schemaEl.addEventListener("click", () => {
   if (picked) return;
   clearSelection();
 });
+
+function repIcon(stop) {
+  const model = infoModel(stop);
+  const road = escapeHtml(model.primary);
+  const jibun = model.secondary ? `<p class="rep-jibun">${escapeHtml(model.secondary)}</p>` : "";
+  const content = (
+    `<div class="rep-mark">` +
+    `<button type="button" class="dot-btn" data-kind="${escapeHtml(stop.kind)}" data-id="${escapeHtml(stop.id)}" aria-label="${road}"></button>` +
+    `<div class="rep-label"><p class="rep-road">${road}</p>${jibun}</div>` +
+    `</div>`
+  );
+  let width = 200;
+  let height = 44;
+  if (typeof document !== "undefined" && document.body) {
+    const host = document.createElement("div");
+    host.style.cssText = "position:absolute;left:0;top:0;opacity:0;pointer-events:none;z-index:-1;";
+    host.innerHTML = content;
+    document.body.appendChild(host);
+    const box = host.firstElementChild.getBoundingClientRect();
+    width = Math.ceil(box.width) + 2;
+    height = Math.max(44, Math.ceil(box.height) + 2);
+    host.remove();
+  }
+  return {
+    content,
+    size: new naver.maps.Size(width, height),
+    anchor: new naver.maps.Point(22, Math.min(22, height / 2)),
+  };
+}
 
 function dotIcon(stop) {
   const model = infoModel(stop);

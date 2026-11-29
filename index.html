@@ -61,7 +61,8 @@
         <p id="map-note" class="map-note" hidden></p>
         <div id="schema-info" class="floating" hidden></div>
       </section>
-      <section class="list-pane" id="list-pane" aria-label="배달 목록">
+      <!-- 주소 목록은 잠시 숨김. 복구: 이 section의 hidden을 제거하고 js/app.js의 SHOW_ADDRESS_LIST를 true로 둔다. -->
+      <section class="list-pane" id="list-pane" aria-label="배달 목록" hidden>
         <p id="summary" class="summary"></p>
         <div id="list"></div>
       </section>
