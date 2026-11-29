@@ -93,8 +93,14 @@ export function stripRegion(value) {
 }
 
 function addressParts(stop) {
-  const road = stripRegion(stop.road);
-  const jibun = stripRegion(stop.jibun);
+  if (stop && stop.complexName) {
+    return {
+      primary: String(stop.complexName).trim(),
+      secondary: stripRegion(stop.road),
+    };
+  }
+  const road = stripRegion(stop && stop.road);
+  const jibun = stripRegion(stop && stop.jibun);
   return {
     primary: road || jibun,
     secondary: road ? jibun : "",
@@ -373,6 +379,451 @@ export function inDayZone1(stop) {
   return stop && stop.kind === "주간" && pointInPolygon(Number(stop.lat), Number(stop.lon));
 }
 
+// 주간 1구역을 제외한 나머지 권역. 경계는 OSM에서 편도 2차선 이상(대로·주요 로)으로
+// 확인한 도로를 따라 이었다. 주간 배송지가 주간 1구역 안에 있으면 아래 격자보다 주간 1구역이 우선한다.
+export const TERRITORY_ZONES = [
+  {
+    id: "중부대로–월드컵로–권광로–동수원로",
+    roads: ["중부대로", "월드컵로", "권광로", "동수원로"],
+    poly: [
+      [37.276503, 127.038272],
+      [37.27343, 127.048146],
+      [37.273437, 127.048206],
+      [37.275193, 127.05116],
+      [37.275267, 127.05109],
+      [37.276831, 127.049617],
+      [37.279748, 127.043686],
+      [37.282891, 127.038318],
+      [37.281636, 127.037493],
+      [37.280529, 127.037029],
+      [37.277934, 127.037913],
+      [37.276794, 127.037714],
+      [37.276503, 127.038272],
+    ],
+  },
+  {
+    id: "월드컵로 이북",
+    roads: ["월드컵로", "광교호수공원로", "광교중앙로", "권광로"],
+    poly: [
+      [37.282891, 127.038318],
+      [37.279748, 127.043686],
+      [37.276831, 127.049617],
+      [37.275112, 127.051381],
+      [37.273274, 127.059453],
+      [37.275899, 127.060604],
+      [37.278639, 127.060124],
+      [37.280505, 127.059291],
+      [37.282387, 127.05921],
+      [37.283093, 127.058797],
+      [37.285003, 127.056282],
+      [37.2866, 127.056282],
+      [37.2866, 127.038318],
+      [37.282891, 127.038318],
+    ],
+  },
+  {
+    id: "중부대로–인계로–권광로–동수원로",
+    roads: ["중부대로", "인계로", "권광로", "동수원로"],
+    poly: [
+      [37.276503, 127.038272],
+      [37.27343, 127.048146],
+      [37.27124, 127.043098],
+      [37.265319, 127.040492],
+      [37.266858, 127.033932],
+      [37.266897, 127.033775],
+      [37.273964, 127.036562],
+      [37.276503, 127.038272],
+    ],
+  },
+  {
+    id: "중부대로–매영로–동수원로–매봉로",
+    roads: ["중부대로", "매영로", "동수원로", "매봉로"],
+    poly: [
+      [37.27343, 127.048146],
+      [37.273328, 127.051392],
+      [37.272899, 127.0536],
+      [37.268013, 127.05173],
+      [37.270507, 127.042801],
+      [37.272025, 127.044452],
+      [37.273543, 127.048146],
+      [37.27343, 127.048146],
+    ],
+  },
+  {
+    id: "중부대로–월드컵로–동수원로–광교호수공원로",
+    roads: ["중부대로", "월드컵로", "동수원로", "광교호수공원로"],
+    poly: [
+      [37.273552, 127.048195],
+      [37.273233, 127.052792],
+      [37.271263, 127.058443],
+      [37.271203, 127.058407],
+      [37.273274, 127.059453],
+      [37.275112, 127.051381],
+      [37.275193, 127.05116],
+      [37.273437, 127.048206],
+      [37.273552, 127.048195],
+    ],
+  },
+  {
+    id: "중부대로–매영로–매봉로–삼성로",
+    roads: ["중부대로", "매영로", "매봉로", "삼성로"],
+    poly: [
+      [37.272986, 127.053643],
+      [37.27012, 127.061484],
+      [37.268255, 127.069427],
+      [37.267861, 127.068979],
+      [37.265652, 127.063026],
+      [37.264521, 127.061531],
+      [37.266413, 127.058574],
+      [37.267729, 127.052866],
+      [37.268013, 127.05173],
+      [37.272899, 127.0536],
+      [37.272986, 127.053643],
+    ],
+  },
+  {
+    id: "중부대로–월드컵로–광교호수공원로–광교호수로",
+    roads: ["중부대로", "월드컵로", "광교호수공원로", "광교호수로"],
+    poly: [
+      [37.271263, 127.058443],
+      [37.27012, 127.061484],
+      [37.269603, 127.062771],
+      [37.271837, 127.064108],
+      [37.271705, 127.064001],
+      [37.273274, 127.059453],
+      [37.271203, 127.058407],
+      [37.271263, 127.058443],
+    ],
+  },
+  {
+    id: "매영로–효원로–매탄로–삼성로",
+    roads: ["매영로", "효원로", "매탄로", "삼성로"],
+    poly: [
+      [37.267729, 127.052866],
+      [37.266413, 127.058574],
+      [37.264521, 127.061531],
+      [37.262595, 127.060435],
+      [37.255205, 127.054678],
+      [37.257602, 127.049924],
+      [37.258154, 127.048323],
+      [37.258951, 127.042789],
+      [37.259874, 127.043254],
+      [37.26333, 127.043885],
+      [37.264253, 127.044962],
+      [37.269211, 127.047229],
+      [37.267729, 127.052866],
+    ],
+  },
+  {
+    id: "매영로–덕영대로–삼성로–봉영로",
+    roads: ["매영로", "덕영대로", "삼성로", "봉영로"],
+    poly: [
+      [37.264521, 127.061531],
+      [37.2632, 127.063051],
+      [37.253771, 127.067294],
+      [37.251395, 127.071281],
+      [37.246503, 127.066649],
+      [37.246106, 127.062069],
+      [37.245426, 127.047252],
+      [37.246783, 127.047976],
+      [37.261588, 127.059689],
+      [37.264521, 127.061531],
+    ],
+  },
+  {
+    id: "중부대로–매영로–삼성로–봉영로",
+    roads: ["중부대로", "매영로", "삼성로", "봉영로"],
+    poly: [
+      [37.268182, 127.069403],
+      [37.267396, 127.074544],
+      [37.251395, 127.071281],
+      [37.253771, 127.067294],
+      [37.2632, 127.063051],
+      [37.264521, 127.061531],
+      [37.265652, 127.063026],
+      [37.267861, 127.068979],
+      [37.268255, 127.069427],
+      [37.268182, 127.069403],
+    ],
+  },
+];
+
+export const COMPLEXES = [
+  {
+    id: "현대힐스테이트아파트",
+    name: "현대힐스테이트아파트",
+    roadKey: "권광로260번길",
+    road: "권광로260번길 36",
+    lat: 37.271697,
+    lon: 127.039624,
+  },
+  {
+    id: "원천 레이크파크아파트",
+    name: "원천 레이크파크아파트",
+    roadKey: "중부대로448번길",
+    road: "중부대로448번길 28",
+    lat: 37.268691,
+    lon: 127.060876,
+  },
+  {
+    id: "한국아파트-매영로",
+    name: "한국아파트",
+    roadKey: "매영로",
+    road: "매영로 84",
+    lat: 37.267412,
+    lon: 127.051530,
+  },
+  {
+    id: "한국아파트-동탄원천로1109번길",
+    name: "한국아파트",
+    roadKey: "동탄원천로1109번길",
+    road: "동탄원천로1109번길 37",
+    lat: 37.269515,
+    lon: 127.056672,
+  },
+  {
+    id: "매탄 e-편한세상",
+    name: "매탄 e-편한세상",
+    roadKey: "매봉로",
+    road: "매봉로 20",
+    lat: 37.269804,
+    lon: 127.053779,
+  },
+  {
+    id: "원천1차삼성아파트",
+    name: "원천1차삼성아파트",
+    roadKey: "삼성로268번길",
+    road: "삼성로268번길 8",
+    lat: 37.264796,
+    lon: 127.062872,
+  },
+  {
+    id: "주공아파트",
+    name: "주공아파트",
+    roadKey: "중부대로271번길",
+    road: "중부대로271번길 27-9",
+    lat: 37.277473,
+    lon: 127.046915,
+  },
+  {
+    id: "더샵 광교레이크시티",
+    name: "더샵 광교레이크시티",
+    roadKey: "광교호수공원로",
+    road: "광교호수공원로 20",
+    lat: 37.271940,
+    lon: 127.060144,
+  },
+  {
+    id: "광교더샵",
+    name: "광교더샵",
+    roadKey: "광교호수로",
+    road: "광교호수로 15",
+    lat: 37.271710,
+    lon: 127.061854,
+  },
+  {
+    id: "광교두산위브",
+    name: "광교두산위브",
+    roadKey: "광교중앙로",
+    road: "광교중앙로 55",
+    lat: 37.280462,
+    lon: 127.051196,
+  },
+  {
+    id: "매탄 레이크파크아파트",
+    name: "매탄 레이크파크아파트",
+    roadKey: "매영로",
+    road: "매영로 132",
+    lat: 37.266422,
+    lon: 127.056264,
+  },
+  {
+    id: "매탄3차삼성아파트",
+    name: "매탄3차삼성아파트",
+    roadKey: "동탄원천로",
+    road: "동탄원천로 1035",
+    lat: 37.266193,
+    lon: 127.050320,
+  },
+  {
+    id: "성일아파트",
+    name: "성일아파트",
+    roadKey: "동탄원천로1109번길",
+    road: "동탄원천로1109번길 42",
+    lat: 37.270551,
+    lon: 127.056648,
+  },
+  {
+    id: "아주아파트",
+    name: "아주아파트",
+    roadKey: "동수원로537번길",
+    road: "동수원로537번길 50",
+    lat: 37.275207,
+    lon: 127.046666,
+  },
+  {
+    id: "광교원천 경기행복주택",
+    name: "광교원천 경기행복주택",
+    roadKey: "광교중앙로49번길",
+    road: "광교중앙로49번길 40",
+    lat: 37.280391,
+    lon: 127.049924,
+  },
+  {
+    id: "우성아파트",
+    name: "우성아파트",
+    roadKey: "권광로290번길",
+    road: "권광로290번길 34-18",
+    lat: 37.273311,
+    lon: 127.038054,
+  },
+  {
+    id: "신동아파라디움오피스텔",
+    name: "신동아파라디움오피스텔",
+    roadKey: "삼성로292번길",
+    road: "삼성로292번길 25",
+    lat: 37.265952,
+    lon: 127.066706,
+  },
+  {
+    id: "영통 아이파크 디어반",
+    name: "영통 아이파크 디어반",
+    roadKey: "신원로250번길",
+    road: "신원로250번길 53",
+    lat: 37.257592,
+    lon: 127.062762,
+  },
+  {
+    id: "포레나 영흥숲",
+    name: "포레나 영흥숲",
+    roadKey: "삼성로268번길",
+    road: "삼성로268번길 30",
+    lat: 37.264734,
+    lon: 127.063763,
+  },
+  {
+    id: "신미주아파트",
+    name: "신미주아파트",
+    roadKey: "삼성로",
+    road: "삼성로 308",
+    lat: 37.266638,
+    lon: 127.067757,
+  },
+  {
+    id: "금성아파트",
+    name: "금성아파트",
+    roadKey: "동탄원천로",
+    road: "동탄원천로 1089",
+    lat: 37.268247,
+    lon: 127.056016,
+  },
+  {
+    id: "백자아파트",
+    name: "백자아파트",
+    roadKey: "매영로",
+    road: "매영로 110",
+    lat: 37.266829,
+    lon: 127.054218,
+  },
+];
+
+export const COMPLEX_NAME_RE = /아파트|오피스텔|힐스테이트|e-편한세상|이편한세상|더샵|레이크파크|주공|행복주택|아이파크|포레나|래미안|푸르지오|자이|위브|파라디움/;
+
+export function isComplexName(name) {
+  return !!(name && COMPLEX_NAME_RE.test(String(name)));
+}
+
+export function matchComplex(stop) {
+  const name = String((stop && stop.name) || "").trim();
+  if (!isComplexName(name)) return null;
+  const hits = COMPLEXES.filter((item) => item.name === name);
+  if (hits.length === 1) return hits[0];
+  if (hits.length > 1) {
+    const key = roadKey(stop.road);
+    const byRoad = hits.find((item) => item.roadKey === key);
+    if (byRoad) return byRoad;
+    let best = hits[0];
+    let bestD = Infinity;
+    for (const item of hits) {
+      const d = Math.hypot(
+        (item.lat - Number(stop.lat)) * 111132,
+        (item.lon - Number(stop.lon)) * 88800,
+      );
+      if (d < bestD) {
+        bestD = d;
+        best = item;
+      }
+    }
+    return best;
+  }
+  return null;
+}
+
+function pointToSegmentMeters(lat, lon, a, b) {
+  const mlat = 111132;
+  const mlon = 111132 * Math.cos((lat * Math.PI) / 180);
+  const ax = a[1] * mlon;
+  const ay = a[0] * mlat;
+  const bx = b[1] * mlon;
+  const by = b[0] * mlat;
+  const px = lon * mlon;
+  const py = lat * mlat;
+  const vx = bx - ax;
+  const vy = by - ay;
+  const len2 = vx * vx + vy * vy;
+  let t = 0;
+  if (len2 > 0) t = Math.max(0, Math.min(1, ((px - ax) * vx + (py - ay) * vy) / len2));
+  return Math.hypot(px - (ax + t * vx), py - (ay + t * vy));
+}
+
+export function distanceToRingMeters(lat, lon, ring) {
+  if (pointInPolygon(lat, lon, ring)) return 0;
+  let best = Infinity;
+  const n = ring.length;
+  for (let i = 0; i < n; i += 1) {
+    const a = ring[i];
+    const b = ring[(i + 1) % n];
+    if (a[0] === b[0] && a[1] === b[1]) continue;
+    const d = pointToSegmentMeters(lat, lon, a, b);
+    if (d < best) best = d;
+  }
+  return best;
+}
+
+export function allZoneDefs() {
+  return [
+    {
+      id: ZONE_DAY_1_ID,
+      roads: ["중부대로", "월드컵로", "동수원로", "동측 보간선"],
+      poly: ZONE_DAY_1,
+      priority: true,
+    },
+    ...TERRITORY_ZONES,
+  ];
+}
+
+export function locateZone(stop) {
+  const lat = Number(stop.lat);
+  const lon = Number(stop.lon);
+  if (stop.kind === "주간" && pointInPolygon(lat, lon, ZONE_DAY_1)) {
+    return allZoneDefs()[0];
+  }
+  for (const zone of TERRITORY_ZONES) {
+    if (pointInPolygon(lat, lon, zone.poly)) return zone;
+  }
+  let best = null;
+  let bestD = Infinity;
+  const list = stop.kind === "주간" ? allZoneDefs() : TERRITORY_ZONES;
+  for (const zone of list) {
+    const d = distanceToRingMeters(lat, lon, zone.poly);
+    if (d < bestD) {
+      bestD = d;
+      best = zone;
+    }
+  }
+  return best;
+}
+
 function pickRepresentative(members) {
   const clat = members.reduce((sum, stop) => sum + Number(stop.lat), 0) / members.length;
   const clon = members.reduce((sum, stop) => sum + Number(stop.lon), 0) / members.length;
@@ -391,27 +842,77 @@ function pickRepresentative(members) {
   return ranked[0][0];
 }
 
+function meanPoint(members) {
+  return {
+    lat: members.reduce((sum, stop) => sum + Number(stop.lat), 0) / members.length,
+    lon: members.reduce((sum, stop) => sum + Number(stop.lon), 0) / members.length,
+  };
+}
+
 export function mapStopsForZone(stops) {
-  const kept = [];
-  const grouped = new Map();
+  const complexMembers = new Map();
+  const roadMembers = new Map();
   for (const stop of stops || []) {
-    if (!inDayZone1(stop)) {
-      kept.push(stop);
+    const catalog = matchComplex(stop);
+    const name = String((stop && stop.name) || "").trim();
+    if (catalog) {
+      if (!complexMembers.has(catalog.id)) {
+        complexMembers.set(catalog.id, { meta: catalog, members: [] });
+      }
+      complexMembers.get(catalog.id).members.push(stop);
       continue;
     }
-    const key = roadKey(stop.road);
-    if (!grouped.has(key)) grouped.set(key, []);
-    grouped.get(key).push(stop);
+    if (isComplexName(name)) {
+      const key = `${name}\0${roadKey(stop.road)}`;
+      if (!complexMembers.has(key)) {
+        complexMembers.set(key, { meta: null, fallbackName: name, members: [] });
+      }
+      complexMembers.get(key).members.push(stop);
+      continue;
+    }
+    const zone = locateZone(stop);
+    const zoneId = zone ? zone.id : "";
+    const key = `${zoneId}\0${stop.kind}\0${roadKey(stop.road)}`;
+    if (!roadMembers.has(key)) {
+      roadMembers.set(key, { zoneId, keyName: roadKey(stop.road), members: [] });
+    }
+    roadMembers.get(key).members.push(stop);
   }
-  for (const [key, members] of grouped) {
+
+  const out = [];
+  for (const entry of complexMembers.values()) {
+    const members = entry.members;
     const chosen = pickRepresentative(members);
-    kept.push({
+    const dayCount = members.filter((stop) => stop.kind === "주간").length;
+    const nightCount = members.length - dayCount;
+    const kind = dayCount >= nightCount ? "주간" : "야간";
+    const loc = entry.meta || { ...meanPoint(members), id: entry.fallbackName, name: entry.fallbackName };
+    const road = entry.meta ? entry.meta.road : chosen.road;
+    const zone = locateZone({ ...chosen, lat: loc.lat, lon: loc.lon, kind });
+    out.push({
       ...chosen,
+      lat: loc.lat,
+      lon: loc.lon,
+      road,
+      name: loc.name,
+      complexName: loc.name,
+      complexId: loc.id,
+      kind,
       representative: true,
-      zoneId: ZONE_DAY_1_ID,
-      roadKey: key,
+      complex: true,
+      zoneId: zone ? zone.id : "",
       representedCount: members.length,
     });
   }
-  return kept;
+  for (const { zoneId, keyName, members } of roadMembers.values()) {
+    const chosen = pickRepresentative(members);
+    out.push({
+      ...chosen,
+      representative: true,
+      zoneId,
+      roadKey: keyName,
+      representedCount: members.length,
+    });
+  }
+  return out;
 }
