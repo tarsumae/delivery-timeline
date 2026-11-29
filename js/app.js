@@ -21,7 +21,7 @@ const state = {
   payload: null,
   timeline: null,
   view: null,
-  mode: "day",
+  mode: "all",
   date: null,
   night: true,
   day: true,
@@ -794,7 +794,7 @@ async function unlock(password, remember) {
   if (!timeline.days.length) throw new Error("empty");
   state.timeline = timeline;
   state.date = newestDate(timeline);
-  state.mode = "day";
+  state.mode = "all";
   state.night = true;
   state.day = true;
   state.showPath = false;
