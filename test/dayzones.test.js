@@ -104,3 +104,29 @@ test("주간 1구역 with official dayZones uses a 월드컵로 reference, not a
   assert.ok(night.length >= 1);
   assert.equal(night.some((stop) => stop.road === "영통구 중부대로 335"), true);
 });
+
+test("two official day zones keep their own road markers", () => {
+  const a = {
+    id: "주간-A", name: "주간-A", kind: "주간",
+    ring: [[37.2700, 127.0400], [37.2700, 127.0410], [37.2710, 127.0410], [37.2710, 127.0400]],
+    roads: ["가길"], refs: [],
+  };
+  const b = {
+    id: "주간-B", name: "주간-B", kind: "주간",
+    ring: [[37.2720, 127.0400], [37.2720, 127.0410], [37.2730, 127.0410], [37.2730, 127.0400]],
+    roads: ["나길"],
+    refs: [{ roadKey: "나길", road: "나길 7", jibun: "원천동 8", lat: 37.2725, lon: 127.0405 }],
+  };
+  const stops = [
+    { id: "s1", kind: "주간", lat: 37.2705, lon: 127.0405, road: "영통구 가길 1", jibun: "영통구 원천동 1", t: "19:10", name: "" },
+  ];
+  const mapped = mapStopsForZone(stops, { dayZones: [a, b] });
+  const marks = mapped.filter((stop) => stop.kind === "주간" && !stop.complex);
+  assert.equal(marks.length, 2);
+  const ma = marks.find((stop) => stop.zoneId === "주간-A");
+  const mb = marks.find((stop) => stop.zoneId === "주간-B");
+  assert.equal(ma.source, "delivery");
+  assert.equal(ma.road, "영통구 가길 1");
+  assert.equal(mb.source, "reference");
+  assert.equal(mb.road, "나길 7");
+});
