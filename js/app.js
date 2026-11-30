@@ -19,6 +19,8 @@ import {
   makeDrawnId,
   findDrawnPolygonAt,
   openRing,
+  officialDayZones,
+  normalizeDayZones,
 } from "./timeline.js";
 
 const STORAGE_KEY = "delivery-timeline.v1.password";
@@ -323,7 +325,7 @@ function render({ fit = false, scrollList = false } = {}) {
 }
 
 function stopsForMap(view) {
-  return mapStopsForZone((view && view.stops) || []);
+  return mapStopsForZone((view && view.stops) || [], state.timeline);
 }
 
 const savedDraw = loadDrawnPolygons();
@@ -695,6 +697,7 @@ const mapCtl = {
       if (this.backend === "schema") redrew = true;
     }
     this.highlight();
+    if (this.backend === "naver") this.renderOfficial();
     if (redrew && state.selectedId) {
       const stop = view.stops.find((item) => item.id === state.selectedId);
       if (stop) this.open(stop, { zoom: false });
@@ -711,6 +714,48 @@ const mapCtl = {
     for (const line of this.lines) line.setMap(null);
     this.markers = [];
     this.lines = [];
+    this.clearOfficial();
+  },
+
+  clearOfficial() {
+    for (const shape of this.officialShapes || []) shape.setMap(null);
+    for (const marker of this.officialLabels || []) marker.setMap(null);
+    this.officialShapes = [];
+    this.officialLabels = [];
+  },
+
+  renderOfficial() {
+    this.clearOfficial();
+    if (this.backend !== "naver" || !this.map || !window.naver || !naver.maps.Polygon) return;
+    if (state.day === false) return;
+    const zones = officialDayZones(state.timeline);
+    for (const zone of zones) {
+      this.officialShapes.push(new naver.maps.Polygon({
+        map: this.map,
+        paths: toLatLngs(zone.ring),
+        clickable: false,
+        fillColor: "#E86A17",
+        fillOpacity: 0.10,
+        strokeColor: "#E86A17",
+        strokeOpacity: 0.45,
+        strokeWeight: 2,
+        zIndex: 2,
+      }));
+      const center = ringCentroid(zone.ring);
+      if (center && zone.name) {
+        this.officialLabels.push(new naver.maps.Marker({
+          map: this.map,
+          position: new naver.maps.LatLng(center.lat, center.lon),
+          clickable: false,
+          zIndex: 6,
+          icon: {
+            content: `<div class="official-zone-label">${escapeHtml(zone.name)}</div>`,
+            size: new naver.maps.Size(220, 36),
+            anchor: new naver.maps.Point(110, 18),
+          },
+        }));
+      }
+    }
   },
 
   clearDrawn() {
@@ -816,6 +861,7 @@ const mapCtl = {
       this.markers.push(marker);
     }
     if (draw.mode) setMarkersClickable(false);
+    this.renderOfficial();
     this.renderDrawn();
   },
 
@@ -992,7 +1038,7 @@ function repIcon(stop) {
   const jibun = model.secondary ? `<p class="rep-jibun">${escapeHtml(model.secondary)}</p>` : "";
   const content = (
     `<div class="rep-mark">` +
-    `<button type="button" class="dot-btn" data-kind="${escapeHtml(stop.kind)}" data-id="${escapeHtml(stop.id)}" aria-label="${road}"></button>` +
+    `<button type="button" class="dot-btn" data-kind="${escapeHtml(stop.kind)}" data-source="${escapeHtml(stop.source || "delivery")}" data-id="${escapeHtml(stop.id)}" aria-label="${road}"></button>` +
     `<div class="rep-label"><p class="rep-road">${road}</p>${jibun}</div>` +
     `</div>`
   );
@@ -1018,7 +1064,7 @@ function repIcon(stop) {
 function dotIcon(stop) {
   const model = infoModel(stop);
   return {
-    content: `<button type="button" class="dot-btn" data-kind="${escapeHtml(stop.kind)}" data-id="${escapeHtml(stop.id)}" aria-label="${escapeHtml(model.primary)}, ${escapeHtml(model.badge)}"></button>`,
+    content: `<button type="button" class="dot-btn" data-kind="${escapeHtml(stop.kind)}" data-source="${escapeHtml(stop.source || "delivery")}" data-id="${escapeHtml(stop.id)}" aria-label="${escapeHtml(model.primary)}"></button>`,
     size: new naver.maps.Size(44, 44),
     anchor: new naver.maps.Point(22, 22),
   };
@@ -1219,3 +1265,18 @@ async function boot() {
 }
 
 boot();
+
+if (typeof window !== "undefined") {
+  window.__deliveryApp = {
+    setDayZones(zones) {
+      if (!state.timeline) return false;
+      state.timeline.dayZones = normalizeDayZones(zones);
+      if (mapCtl) mapCtl.sig = "";
+      render({ fit: true });
+      return true;
+    },
+    officialZones() {
+      return officialDayZones(state.timeline);
+    },
+  };
+}

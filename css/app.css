@@ -783,3 +783,22 @@ body.zone-drawing .rep-label {
   text-shadow: 0 0 8px rgba(255, 255, 255, 0.9);
   pointer-events: none;
 }
+
+.official-zone-label {
+  max-width: 220px;
+  padding: 0 4px;
+  color: rgba(232, 106, 23, 0.55);
+  font-size: clamp(18px, 4.6vw, 28px);
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+}
+
+.dot-btn[data-kind="주간"][data-source="reference"] {
+  background: #F0A36A;
+}

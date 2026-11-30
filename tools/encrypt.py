@@ -88,6 +88,48 @@ def validate_path(path, where: str) -> None:
         require(-90 <= lat <= 90 and -180 <= lon <= 180, f"{where} path[{i}]")
 
 
+
+def validate_day_zones(data) -> None:
+    zones = data.get("dayZones")
+    if zones is None:
+        return
+    require(isinstance(zones, list), "dayZones must be a list")
+    seen = set()
+    for i, zone in enumerate(zones):
+        where = f"dayZones[{i}]"
+        require(isinstance(zone, dict), f"{where} must be an object")
+        name = zone.get("name") or zone.get("id")
+        require(isinstance(name, str) and name.strip(), f"{where} missing name")
+        key = name.strip()
+        require(key not in seen, f"{where} duplicate name")
+        seen.add(key)
+        ring = zone.get("ring")
+        require(isinstance(ring, list) and len(ring) >= 3, f"{where} ring needs 3 points")
+        for j, pair in enumerate(ring):
+            require(isinstance(pair, (list, tuple)) and len(pair) == 2, f"{where} ring[{j}]")
+            lat = as_number(pair[0], f"{where} ring[{j}] lat")
+            lon = as_number(pair[1], f"{where} ring[{j}] lon")
+            require(-90 <= lat <= 90 and -180 <= lon <= 180, f"{where} ring[{j}]")
+        roads = zone.get("roads")
+        if roads is not None:
+            require(isinstance(roads, list), f"{where} roads must be a list")
+            for r_i, road in enumerate(roads):
+                require(isinstance(road, str) and road.strip(), f"{where} roads[{r_i}]")
+        refs = zone.get("refs")
+        if refs is not None:
+            require(isinstance(refs, list), f"{where} refs must be a list")
+            for r_i, item in enumerate(refs):
+                loc = f"{where}.refs[{r_i}]"
+                require(isinstance(item, dict), f"{loc} must be an object")
+                require(isinstance(item.get("roadKey") or item.get("road"), str), f"{loc} missing road")
+                require(isinstance(item.get("road"), str), f"{loc} road must be a string")
+                require(isinstance(item.get("jibun"), str), f"{loc} jibun must be a string")
+                lat = as_number(item.get("lat"), f"{loc} bad lat")
+                lon = as_number(item.get("lon"), f"{loc} bad lon")
+                require(-90 <= lat <= 90 and -180 <= lon <= 180, f"{loc} bad point")
+                require(not (lat == 0 and lon == 0), f"{loc} zero point")
+
+
 def validate(data) -> int:
     require(isinstance(data, dict) and isinstance(data.get("days"), list), "days must be a list")
     require(len(data["days"]) >= 1, "days is empty")
@@ -116,6 +158,7 @@ def validate(data) -> int:
                 validate_stop(stop, f"{loc}.stops[{p_i}]")
             if "path" in shift:
                 validate_path(shift.get("path"), loc)
+    validate_day_zones(data)
     return len(data["days"])
 
 

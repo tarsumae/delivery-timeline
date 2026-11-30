@@ -53,7 +53,7 @@ export function normalize(data) {
       })),
     })),
   }));
-  return { days };
+  return { days, dayZones: normalizeDayZones(data.dayZones) };
 }
 
 export function datesOf(timeline) {
@@ -371,8 +371,9 @@ export function pointInPolygon(lat, lon, ring = ZONE_DAY_1) {
 export function roadKey(road) {
   let text = String(road || "").trim();
   text = text.replace(/^(?:경기도?\s+)?(?:수원시\s+)?영통구\s+/, "");
-  text = text.replace(/\s+\d+(?:-\d+)?$/, "").trim();
-  return text;
+  const match = text.match(/^(.+?번길|.+?로|.+?길)(?:\s|$)/);
+  if (match) return match[1];
+  return text.replace(/\s+\d+(?:-\d+)?$/, "").trim();
 }
 
 export function inDayZone1(stop) {
@@ -1006,7 +1007,7 @@ export function pickMainRoadRepresentative(members, mainName) {
   };
 }
 
-export function mapStopsForZone(stops) {
+export function mapStopsForTerritory(stops) {
   const list = stops || [];
   const complexMembers = new Map();
   const byZone = new Map();
@@ -1077,6 +1078,175 @@ export function mapStopsForZone(stops) {
     }
   }
   return out;
+}
+
+
+export function normalizeDayZone(raw) {
+  if (!raw || typeof raw !== "object") return null;
+  const ring = [];
+  for (const point of raw.ring || []) {
+    if (!Array.isArray(point) || point.length < 2) continue;
+    const lat = Number(point[0]);
+    const lon = Number(point[1]);
+    if (!Number.isFinite(lat) || !Number.isFinite(lon)) continue;
+    ring.push([lat, lon]);
+  }
+  if (ring.length < 3) return null;
+  const roads = [];
+  for (const name of raw.roads || []) {
+    const key = roadKey(name) || String(name || "").trim();
+    if (key && !roads.includes(key)) roads.push(key);
+  }
+  const refs = [];
+  for (const item of raw.refs || []) {
+    if (!item || typeof item !== "object") continue;
+    const lat = Number(item.lat);
+    const lon = Number(item.lon);
+    const key = roadKey(item.roadKey || item.road);
+    if (!key || !Number.isFinite(lat) || !Number.isFinite(lon)) continue;
+    refs.push({
+      roadKey: key,
+      road: String(item.road || ""),
+      jibun: String(item.jibun || ""),
+      lat,
+      lon,
+    });
+  }
+  const name = String(raw.name || raw.id || "").trim();
+  if (!name) return null;
+  return {
+    id: String(raw.id || name),
+    name,
+    kind: "주간",
+    ring,
+    roads,
+    refs,
+  };
+}
+
+export function normalizeDayZones(raw) {
+  if (!Array.isArray(raw)) return [];
+  return raw.map(normalizeDayZone).filter(Boolean);
+}
+
+export function officialDayZones(timeline) {
+  return timeline && Array.isArray(timeline.dayZones) ? timeline.dayZones : [];
+}
+
+export function findOfficialDayZoneAt(lat, lon, zones) {
+  let hit = null;
+  for (const zone of zones || []) {
+    if (zone && pointInPolygon(lat, lon, zone.ring)) hit = zone;
+  }
+  return hit;
+}
+
+function mapStopsForOfficialDayZones(stops, dayZones) {
+  const dayStops = (stops || []).filter((stop) => stop.kind === "주간");
+  const out = [];
+  for (const zone of dayZones || []) {
+    const inside = dayStops.filter((stop) => pointInPolygon(Number(stop.lat), Number(stop.lon), zone.ring));
+    const complexIds = new Set();
+    const complexMembers = new Map();
+    for (const stop of inside) {
+      const catalog = matchComplex(stop);
+      const name = String((stop && stop.name) || "").trim();
+      if (catalog) {
+        if (!complexMembers.has(catalog.id)) {
+          complexMembers.set(catalog.id, { meta: catalog, members: [] });
+        }
+        complexMembers.get(catalog.id).members.push(stop);
+      } else if (isComplexName(name)) {
+        const key = `${name}\0${roadKey(stop.road)}`;
+        if (!complexMembers.has(key)) {
+          complexMembers.set(key, { meta: null, fallbackName: name, members: [] });
+        }
+        complexMembers.get(key).members.push(stop);
+      }
+    }
+    for (const entry of complexMembers.values()) {
+      const loc = entry.meta || { ...meanPoint(entry.members), id: entry.fallbackName, name: entry.fallbackName };
+      if (!pointInPolygon(Number(loc.lat), Number(loc.lon), zone.ring)) continue;
+      const chosen = pickRepresentative(entry.members);
+      const road = entry.meta ? entry.meta.road : chosen.road;
+      if (loc.id) complexIds.add(loc.id);
+      entry.members.forEach((stop) => { stop.__officialComplex = true; });
+      out.push({
+        ...chosen,
+        lat: loc.lat,
+        lon: loc.lon,
+        road,
+        name: loc.name,
+        complexName: loc.name,
+        complexId: loc.id,
+        kind: "주간",
+        representative: true,
+        complex: true,
+        source: "delivery",
+        zoneId: zone.id,
+        representedCount: entry.members.length,
+      });
+    }
+    const roadPool = inside.filter((stop) => !stop.__officialComplex);
+    for (const mainName of zone.roads || []) {
+      const members = roadPool.filter((stop) => roadKey(stop.road) === mainName);
+      if (members.length) {
+        const chosen = pickRepresentative(members);
+        out.push({
+          ...chosen,
+          representative: true,
+          complex: false,
+          source: "delivery",
+          zoneId: zone.id,
+          roadKey: mainName,
+          onMainRoad: true,
+          representedCount: members.length,
+        });
+        continue;
+      }
+      const ref = (zone.refs || []).find((item) => item.roadKey === mainName);
+      if (!ref) continue;
+      out.push({
+        id: `ref|${zone.id}|${mainName}`,
+        t: "00:00",
+        date: "",
+        kind: "주간",
+        label: "",
+        name: "",
+        lat: ref.lat,
+        lon: ref.lon,
+        road: ref.road,
+        jibun: ref.jibun,
+        representative: true,
+        complex: false,
+        source: "reference",
+        zoneId: zone.id,
+        roadKey: mainName,
+        onMainRoad: true,
+        representedCount: 0,
+      });
+    }
+  }
+  for (const stop of dayStops) delete stop.__officialComplex;
+  return out;
+}
+
+export function mapStopsForZone(stops, timeline) {
+  const dayZones = officialDayZones(timeline);
+  if (!dayZones.length) return mapStopsForTerritory(stops);
+  const official = mapStopsForOfficialDayZones(stops, dayZones);
+  const leftover = [];
+  for (const stop of stops || []) {
+    if (stop.kind === "주간" && dayZones.some((zone) => pointInPolygon(Number(stop.lat), Number(stop.lon), zone.ring))) {
+      continue;
+    }
+    leftover.push(stop);
+  }
+  const terr = mapStopsForTerritory(leftover).filter((marker) => {
+    if (marker.kind !== "주간") return true;
+    return !dayZones.some((zone) => pointInPolygon(Number(marker.lat), Number(marker.lon), zone.ring));
+  });
+  return official.concat(terr);
 }
 
 export const DRAWN_POLYGONS_KEY = "delivery-timeline.v1.drawn-polygons";
