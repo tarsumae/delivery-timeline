@@ -10,6 +10,15 @@ import {
   normalize,
   shortDate,
   mapStopsForZone,
+  loadDrawnPolygons,
+  saveDrawnPolygons,
+  serializeDrawnPolygons,
+  polygonAreaM2,
+  formatAreaM2,
+  ringCentroid,
+  makeDrawnId,
+  findDrawnPolygonAt,
+  openRing,
 } from "./timeline.js";
 
 const STORAGE_KEY = "delivery-timeline.v1.password";
@@ -127,6 +136,7 @@ function clearSelection() {
 }
 
 function selectStop(id, { zoom }) {
+  if (draw.mode) return;
   const stop = findStop(id);
   if (!stop) return;
   picked = true;
@@ -316,12 +326,242 @@ function stopsForMap(view) {
   return mapStopsForZone((view && view.stops) || []);
 }
 
+const savedDraw = loadDrawnPolygons();
+const draw = {
+  mode: false,
+  draft: savedDraw.draft || [],
+  polygons: savedDraw.polygons || [],
+  selectedId: null,
+  toastTimer: 0,
+};
+
+const ZONE_FILL = "#0F766E";
+
+function persistDraw() {
+  saveDrawnPolygons(draw.polygons, draw.draft);
+}
+
+function eventLatLng(event) {
+  const point = event && (event.coord || event.latlng);
+  if (!point) return null;
+  const lat = typeof point.lat === "function" ? point.lat() : point.lat;
+  const lon = typeof point.lng === "function" ? point.lng() : point.lng;
+  if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
+  return { lat, lon };
+}
+
+function setMarkersClickable(on) {
+  document.body.classList.toggle("zone-drawing", !on);
+  if (mapCtl.backend !== "naver" || !mapCtl.markers) return;
+  for (const marker of mapCtl.markers) {
+    if (typeof marker.setClickable === "function") marker.setClickable(on);
+  }
+}
+
+function showDrawToast(message) {
+  const toast = $("draw-toast");
+  if (!toast) return;
+  toast.textContent = message;
+  toast.hidden = false;
+  clearTimeout(draw.toastTimer);
+  draw.toastTimer = setTimeout(() => {
+    toast.hidden = true;
+  }, 2200);
+}
+
+function syncDrawUi() {
+  const panel = $("draw-panel");
+  const areaEl = $("draw-area");
+  const nameWrap = $("draw-name-wrap");
+  const nameInput = $("draw-name");
+  const undoBtn = $("draw-undo");
+  const doneBtn = $("draw-done");
+  const deleteBtn = $("draw-delete");
+  const exportBtn = $("draw-export");
+  const exportFab = $("draw-export-fab");
+  const drawBtn = $("draw-btn");
+  if (!panel || !drawBtn) return;
+  const selected = draw.polygons.find((item) => item.id === draw.selectedId) || null;
+  const ring = draw.mode ? draw.draft : (selected ? selected.ring : []);
+  const area = ring && ring.length >= 3 ? `총면적 ${formatAreaM2(polygonAreaM2(ring))}` : "";
+  panel.hidden = !(draw.mode || selected);
+  if (draw.mode) {
+    areaEl.textContent = area || "지도를 눌러 꼭짓점을 찍으세요";
+  } else {
+    areaEl.textContent = area;
+  }
+  undoBtn.hidden = !draw.mode;
+  doneBtn.hidden = !draw.mode;
+  doneBtn.disabled = !draw.mode || draw.draft.length < 3;
+  deleteBtn.hidden = !((selected && !draw.mode) || (draw.mode && draw.draft.length));
+  nameWrap.hidden = !(selected && !draw.mode);
+  if (selected && !draw.mode && document.activeElement !== nameInput) {
+    nameInput.value = selected.name || "";
+  }
+  exportBtn.hidden = draw.polygons.length === 0 || !selected || draw.mode;
+  exportFab.hidden = draw.polygons.length === 0 || !panel.hidden;
+  drawBtn.setAttribute("aria-pressed", draw.mode ? "true" : "false");
+}
+
+function setDrawMode(on) {
+  if (on && mapCtl.backend !== "naver") {
+    showDrawToast("네이버 지도에서만 그릴 수 있습니다");
+    return;
+  }
+  draw.mode = !!on;
+  if (draw.mode) {
+    draw.selectedId = null;
+    clearSelection();
+    setMarkersClickable(false);
+  } else {
+    setMarkersClickable(true);
+  }
+  persistDraw();
+  mapCtl.renderDrawn();
+}
+
+function addDraftVertex(lat, lon) {
+  draw.draft.push([lat, lon]);
+  persistDraw();
+  mapCtl.renderDrawn();
+}
+
+function undoDraftVertex() {
+  if (!draw.draft.length) return;
+  draw.draft.pop();
+  persistDraw();
+  mapCtl.renderDrawn();
+}
+
+function finishDraft() {
+  if (draw.draft.length < 3) return;
+  const polygon = {
+    id: makeDrawnId(),
+    name: "",
+    ring: openRing(draw.draft),
+  };
+  draw.polygons.push(polygon);
+  draw.draft = [];
+  draw.mode = false;
+  draw.selectedId = polygon.id;
+  setMarkersClickable(true);
+  persistDraw();
+  mapCtl.renderDrawn();
+}
+
+function deleteSelectedDrawn() {
+  if (draw.mode) {
+    draw.draft = [];
+    persistDraw();
+    mapCtl.renderDrawn();
+    return;
+  }
+  if (!draw.selectedId) return;
+  draw.polygons = draw.polygons.filter((item) => item.id !== draw.selectedId);
+  draw.selectedId = null;
+  persistDraw();
+  mapCtl.renderDrawn();
+}
+
+function selectDrawn(id) {
+  if (draw.mode) return;
+  draw.selectedId = id || null;
+  if (id) clearSelection();
+  mapCtl.renderDrawn();
+}
+
+function renameSelectedDrawn(name) {
+  const selected = draw.polygons.find((item) => item.id === draw.selectedId);
+  if (!selected) return;
+  selected.name = String(name || "").trim().slice(0, 40);
+  persistDraw();
+  mapCtl.renderDrawn();
+}
+
+async function exportDrawn() {
+  if (!draw.polygons.length) {
+    showDrawToast("내보낼 구역이 없습니다");
+    return;
+  }
+  const json = serializeDrawnPolygons(draw.polygons);
+  let copied = false;
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    try {
+      await navigator.clipboard.writeText(json);
+      copied = true;
+    } catch (err) {
+      copied = false;
+    }
+  }
+  const blob = new Blob([json], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = "delivery-zones.json";
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  showDrawToast(copied ? "구역 JSON을 복사하고 저장했습니다" : "구역 JSON 파일을 저장했습니다");
+}
+
+function handleMapClick(event) {
+  const point = eventLatLng(event);
+  if (draw.mode) {
+    if (point) addDraftVertex(point.lat, point.lon);
+    return;
+  }
+  if (picked) return;
+  if (point) {
+    const hit = findDrawnPolygonAt(point.lat, point.lon, draw.polygons);
+    if (hit) {
+      selectDrawn(hit.id);
+      return;
+    }
+  }
+  selectDrawn(null);
+  clearSelection();
+}
+
+function vertexIcon() {
+  return {
+    content: '<div class="zone-vertex"></div>',
+    size: new naver.maps.Size(16, 16),
+    anchor: new naver.maps.Point(8, 8),
+  };
+}
+
+function zoneLabelIcon(name) {
+  return {
+    content: `<div class="zone-label">${escapeHtml(name)}</div>`,
+    size: new naver.maps.Size(220, 36),
+    anchor: new naver.maps.Point(110, 18),
+  };
+}
+
+function toLatLngs(ring) {
+  return (ring || []).map(([lat, lon]) => new naver.maps.LatLng(lat, lon));
+}
+
+function polygonStyle(selected, draft) {
+  return {
+    fillColor: ZONE_FILL,
+    fillOpacity: draft ? 0.14 : selected ? 0.28 : 0.18,
+    strokeColor: selected ? "#115E59" : ZONE_FILL,
+    strokeWeight: selected ? 5 : 3,
+    strokeOpacity: 0.95,
+    zIndex: draft ? 5 : selected ? 7 : 4,
+  };
+}
+
 const mapCtl = {
   backend: null,
   map: null,
   info: null,
   markers: [],
   lines: [],
+  drawnShapes: [],
+  drawnVertices: [],
+  drawnLabels: [],
+  drawnLine: null,
   sig: "",
   authFailed: false,
   note: "",
@@ -418,10 +658,7 @@ const mapCtl = {
       disableAnchor: true,
       pixelOffset: new naver.maps.Point(0, -16),
     });
-    naver.maps.Event.addListener(this.map, "click", () => {
-      if (picked) return;
-      clearSelection();
-    });
+    naver.maps.Event.addListener(this.map, "click", (event) => handleMapClick(event));
     this.backend = "naver";
     schemaEl.hidden = true;
     mapNote.hidden = true;
@@ -476,6 +713,79 @@ const mapCtl = {
     this.lines = [];
   },
 
+  clearDrawn() {
+    for (const shape of this.drawnShapes) shape.setMap(null);
+    for (const marker of this.drawnVertices) marker.setMap(null);
+    for (const marker of this.drawnLabels) marker.setMap(null);
+    if (this.drawnLine) this.drawnLine.setMap(null);
+    this.drawnShapes = [];
+    this.drawnVertices = [];
+    this.drawnLabels = [];
+    this.drawnLine = null;
+  },
+
+  renderDrawn() {
+    this.clearDrawn();
+    syncDrawUi();
+    if (this.backend !== "naver" || !this.map || !window.naver || !naver.maps.Polygon) return;
+    for (const polygon of draw.polygons) {
+      const selected = polygon.id === draw.selectedId && !draw.mode;
+      const shape = new naver.maps.Polygon({
+        map: this.map,
+        paths: toLatLngs(polygon.ring),
+        clickable: !draw.mode,
+        ...polygonStyle(selected, false),
+      });
+      const id = polygon.id;
+      naver.maps.Event.addListener(shape, "click", () => {
+        picked = true;
+        setTimeout(() => { picked = false; }, 0);
+        selectDrawn(id);
+      });
+      this.drawnShapes.push(shape);
+      if (polygon.name) {
+        const center = ringCentroid(polygon.ring);
+        if (center) {
+          this.drawnLabels.push(new naver.maps.Marker({
+            map: this.map,
+            position: new naver.maps.LatLng(center.lat, center.lon),
+            clickable: false,
+            zIndex: 6,
+            icon: zoneLabelIcon(polygon.name),
+          }));
+        }
+      }
+    }
+    if (!draw.mode) return;
+    if (draw.draft.length >= 3 && naver.maps.Polygon) {
+      this.drawnShapes.push(new naver.maps.Polygon({
+        map: this.map,
+        paths: toLatLngs(draw.draft),
+        clickable: false,
+        ...polygonStyle(true, true),
+      }));
+    } else if (draw.draft.length === 2 && naver.maps.Polyline) {
+      this.drawnLine = new naver.maps.Polyline({
+        map: this.map,
+        path: toLatLngs(draw.draft),
+        strokeColor: ZONE_FILL,
+        strokeWeight: 3,
+        strokeOpacity: 0.9,
+        clickable: false,
+        zIndex: 5,
+      });
+    }
+    for (const [lat, lon] of draw.draft) {
+      this.drawnVertices.push(new naver.maps.Marker({
+        map: this.map,
+        position: new naver.maps.LatLng(lat, lon),
+        clickable: false,
+        zIndex: 8,
+        icon: vertexIcon(),
+      }));
+    }
+  },
+
   drawNaver(view) {
     this.clearNaver();
     this.closeInfo();
@@ -505,6 +815,8 @@ const mapCtl = {
       naver.maps.Event.addListener(marker, "click", () => selectStop(stop.id, { zoom: false }));
       this.markers.push(marker);
     }
+    if (draw.mode) setMarkersClickable(false);
+    this.renderDrawn();
   },
 
   drawSchema(view) {
@@ -663,6 +975,7 @@ const mapCtl = {
   reset() {
     this.sig = "";
     this.clearNaver();
+    this.clearDrawn();
     this.closeInfo();
     schemaEl.replaceChildren();
   },
@@ -864,6 +1177,20 @@ function bind() {
     state.showPath = !state.showPath;
     render({ fit: false });
   });
+  $("draw-btn").addEventListener("click", () => setDrawMode(!draw.mode));
+  $("draw-undo").addEventListener("click", () => undoDraftVertex());
+  $("draw-done").addEventListener("click", () => finishDraft());
+  $("draw-delete").addEventListener("click", () => deleteSelectedDrawn());
+  $("draw-export").addEventListener("click", () => exportDrawn());
+  $("draw-export-fab").addEventListener("click", () => exportDrawn());
+  $("draw-name").addEventListener("change", (event) => renameSelectedDrawn(event.target.value));
+  $("draw-name").addEventListener("keydown", (event) => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      event.target.blur();
+    }
+  });
+  syncDrawUi();
 }
 
 async function boot() {

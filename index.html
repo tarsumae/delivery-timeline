@@ -60,6 +60,26 @@
         <div id="schema" class="schema" hidden></div>
         <p id="map-note" class="map-note" hidden></p>
         <div id="schema-info" class="floating" hidden></div>
+        <div id="map-tools" class="map-tools">
+          <div id="draw-panel" class="draw-panel" hidden>
+            <p id="draw-area" class="draw-area"></p>
+            <label id="draw-name-wrap" class="draw-name-wrap" hidden for="draw-name">
+              <span class="draw-name-label">이름</span>
+              <input id="draw-name" type="text" maxlength="40" placeholder="예: 주간 1구역" autocomplete="off" enterkeyhint="done">
+            </label>
+            <div class="draw-actions">
+              <button id="draw-undo" type="button" hidden>되돌리기</button>
+              <button id="draw-done" type="button" hidden>완료</button>
+              <button id="draw-delete" type="button" hidden>지우기</button>
+              <button id="draw-export" type="button" hidden>내보내기</button>
+            </div>
+          </div>
+          <div class="draw-launch">
+            <button id="draw-btn" type="button" aria-pressed="false">그리기</button>
+            <button id="draw-export-fab" type="button" hidden>내보내기</button>
+          </div>
+          <p id="draw-toast" class="draw-toast" hidden></p>
+        </div>
       </section>
       <!-- 주소 목록은 잠시 숨김. 복구: 이 section의 hidden을 제거하고 js/app.js의 SHOW_ADDRESS_LIST를 true로 둔다. -->
       <section class="list-pane" id="list-pane" aria-label="배달 목록" hidden>

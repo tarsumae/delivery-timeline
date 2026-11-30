@@ -308,7 +308,7 @@ html.booting #sample-hint { display: none !important; }
   overflow: hidden;
 }
 
-#map, .schema { position: absolute; inset: 0; }
+#map, .schema { position: absolute; inset: 0; z-index: 0; }
 
 .schema {
   overflow: hidden;
@@ -637,4 +637,149 @@ button.dot-btn.is-selected::after {
 
 @media (prefers-reduced-motion: reduce) {
   * { scroll-behavior: auto !important; }
+}
+
+.map-tools {
+  position: absolute;
+  z-index: 20;
+  left: 8px;
+  right: 60px;
+  bottom: max(8px, env(safe-area-inset-bottom));
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  pointer-events: none;
+  max-width: min(100%, 360px);
+}
+
+.draw-panel,
+.draw-launch,
+.draw-toast {
+  pointer-events: auto;
+}
+
+.draw-panel {
+  width: 100%;
+  padding: 8px 8px 6px;
+  border-radius: 14px;
+  background: rgba(255, 252, 248, 0.92);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  box-shadow: 0 6px 18px rgba(28, 25, 23, 0.16);
+}
+
+.draw-area {
+  margin: 0 4px 6px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.draw-name-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 6px;
+}
+
+.draw-name-label {
+  flex: none;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+#draw-name {
+  flex: 1;
+  min-width: 0;
+  height: 40px;
+  border-radius: 10px;
+  border: 1.5px solid #D9D1C6;
+  background: #fff;
+  padding: 0 10px;
+  font-size: 15px;
+}
+
+#draw-name:focus {
+  border-color: #0F766E;
+  outline: none;
+}
+
+.draw-actions,
+.draw-launch {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+#draw-btn,
+#draw-export-fab,
+#draw-undo,
+#draw-done,
+#draw-delete,
+#draw-export {
+  min-height: 40px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid #DDD6CC;
+  background: #fff;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ink);
+  box-shadow: 0 2px 8px rgba(28, 25, 23, 0.08);
+}
+
+#draw-btn[aria-pressed="true"],
+#draw-done {
+  background: var(--dark);
+  color: #fff;
+  border-color: var(--dark);
+}
+
+#draw-delete {
+  color: #9F1239;
+}
+
+.draw-toast {
+  margin: 0;
+  padding: 6px 10px;
+  border-radius: 999px;
+  background: rgba(35, 31, 27, 0.9);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+body.zone-drawing #map .rep-mark,
+body.zone-drawing #map .dot-btn,
+body.zone-drawing #map .iw,
+body.zone-drawing .rep-label {
+  pointer-events: none !important;
+}
+
+.zone-vertex {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #0F766E;
+  box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.9);
+  pointer-events: none;
+}
+
+.zone-label {
+  max-width: 220px;
+  padding: 0 4px;
+  color: rgba(15, 23, 42, 0.55);
+  font-size: clamp(16px, 4.2vw, 24px);
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-shadow: 0 0 8px rgba(255, 255, 255, 0.9);
+  pointer-events: none;
 }

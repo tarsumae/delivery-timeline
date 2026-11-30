@@ -1078,3 +1078,151 @@ export function mapStopsForZone(stops) {
   }
   return out;
 }
+
+export const DRAWN_POLYGONS_KEY = "delivery-timeline.v1.drawn-polygons";
+
+export function closeRing(ring) {
+  const out = [];
+  for (const point of ring || []) {
+    if (!Array.isArray(point) || point.length < 2) continue;
+    const lat = Number(point[0]);
+    const lon = Number(point[1]);
+    if (!Number.isFinite(lat) || !Number.isFinite(lon)) continue;
+    out.push([lat, lon]);
+  }
+  if (!out.length) return [];
+  const first = out[0];
+  const last = out[out.length - 1];
+  if (first[0] !== last[0] || first[1] !== last[1]) out.push([first[0], first[1]]);
+  return out;
+}
+
+export function openRing(ring) {
+  const closed = closeRing(ring);
+  if (closed.length >= 2) closed.pop();
+  return closed;
+}
+
+export function polygonAreaM2(ring) {
+  const pts = closeRing(ring);
+  if (pts.length < 4) return 0;
+  const lat0 = pts.reduce((sum, point) => sum + point[0], 0) / pts.length;
+  const mlat = 111132.954;
+  const mlon = 111132.954 * Math.cos((lat0 * Math.PI) / 180);
+  let sum = 0;
+  for (let i = 0; i < pts.length - 1; i += 1) {
+    const x1 = pts[i][1] * mlon;
+    const y1 = pts[i][0] * mlat;
+    const x2 = pts[i + 1][1] * mlon;
+    const y2 = pts[i + 1][0] * mlat;
+    sum += x1 * y2 - x2 * y1;
+  }
+  return Math.abs(sum) / 2;
+}
+
+export function formatAreaM2(area) {
+  const value = Number(area);
+  if (!Number.isFinite(value) || value <= 0) return "0㎡";
+  const rounded = value >= 100 ? Math.round(value) : Math.round(value * 10) / 10;
+  return `${rounded.toLocaleString("ko-KR")}㎡`;
+}
+
+export function ringCentroid(ring) {
+  const pts = openRing(ring);
+  if (!pts.length) return null;
+  if (pts.length < 3) {
+    return { lat: pts[0][0], lon: pts[0][1] };
+  }
+  const closed = closeRing(pts);
+  let area2 = 0;
+  let cx = 0;
+  let cy = 0;
+  for (let i = 0; i < closed.length - 1; i += 1) {
+    const [y1, x1] = closed[i];
+    const [y2, x2] = closed[i + 1];
+    const cross = x1 * y2 - x2 * y1;
+    area2 += cross;
+    cx += (x1 + x2) * cross;
+    cy += (y1 + y2) * cross;
+  }
+  if (Math.abs(area2) < 1e-18) {
+    return {
+      lat: pts.reduce((sum, point) => sum + point[0], 0) / pts.length,
+      lon: pts.reduce((sum, point) => sum + point[1], 0) / pts.length,
+    };
+  }
+  return { lon: cx / (3 * area2), lat: cy / (3 * area2) };
+}
+
+export function makeDrawnId() {
+  return `z${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
+}
+
+export function normalizeDrawnPolygon(raw) {
+  if (!raw || typeof raw !== "object") return null;
+  const source = raw.ring || raw.vertices || raw.path || raw.coords;
+  const ring = openRing(Array.isArray(source) ? source : []);
+  if (ring.length < 3) return null;
+  const name = String(raw.name || raw.label || "").trim().slice(0, 40);
+  const id = String(raw.id || "").trim() || makeDrawnId();
+  return { id, name, ring };
+}
+
+export function parseDrawnPolygons(json) {
+  let data = json;
+  if (typeof json === "string") {
+    const text = json.trim();
+    if (!text) return { polygons: [], draft: [] };
+    try {
+      data = JSON.parse(text);
+    } catch (err) {
+      return { polygons: [], draft: [] };
+    }
+  }
+  if (!data || typeof data !== "object") return { polygons: [], draft: [] };
+  const list = Array.isArray(data) ? data : data.polygons;
+  const polygons = (Array.isArray(list) ? list : []).map(normalizeDrawnPolygon).filter(Boolean);
+  const draft = openRing(data.draft || []);
+  return { polygons, draft };
+}
+
+export function serializeDrawnPolygons(polygons, draft = []) {
+  return `${JSON.stringify({
+    v: 1,
+    polygons: (polygons || []).map((item) => ({
+      id: item.id,
+      name: item.name || "",
+      ring: openRing(item.ring),
+    })),
+    draft: openRing(draft),
+  }, null, 2)}\n`;
+}
+
+export function loadDrawnPolygons(storage) {
+  const store = storage === undefined ? (typeof localStorage === "undefined" ? null : localStorage) : storage;
+  if (!store || typeof store.getItem !== "function") return { polygons: [], draft: [] };
+  try {
+    return parseDrawnPolygons(store.getItem(DRAWN_POLYGONS_KEY) || "");
+  } catch (err) {
+    return { polygons: [], draft: [] };
+  }
+}
+
+export function saveDrawnPolygons(polygons, draft = [], storage) {
+  const store = storage === undefined ? (typeof localStorage === "undefined" ? null : localStorage) : storage;
+  if (!store || typeof store.setItem !== "function") return false;
+  try {
+    store.setItem(DRAWN_POLYGONS_KEY, serializeDrawnPolygons(polygons, draft));
+    return true;
+  } catch (err) {
+    return false;
+  }
+}
+
+export function findDrawnPolygonAt(lat, lon, polygons) {
+  const list = polygons || [];
+  for (let i = list.length - 1; i >= 0; i -= 1) {
+    if (pointInPolygon(Number(lat), Number(lon), list[i].ring)) return list[i];
+  }
+  return null;
+}
