@@ -800,5 +800,5 @@ body.zone-drawing .rep-label {
 }
 
 .dot-btn[data-kind="주간"][data-source="reference"] {
-  background: #F0A36A;
+  --c: #F0A36A;
 }
