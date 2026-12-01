@@ -531,6 +531,9 @@ function vertexIcon() {
   };
 }
 
+// 공식 주간 구역 이름 글자 표시 여부 (사용자 요청으로 숨김)
+const SHOW_ZONE_LABELS = false;
+
 function zoneLabelIcon(name) {
   return {
     content: `<div class="zone-label">${escapeHtml(name)}</div>`,
@@ -742,7 +745,7 @@ const mapCtl = {
         zIndex: 2,
       }));
       const center = ringCentroid(zone.ring);
-      if (center && zone.name) {
+      if (SHOW_ZONE_LABELS && center && zone.name) {
         this.officialLabels.push(new naver.maps.Marker({
           map: this.map,
           position: new naver.maps.LatLng(center.lat, center.lon),
