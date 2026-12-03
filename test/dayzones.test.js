@@ -130,3 +130,32 @@ test("two official day zones keep their own road markers", () => {
   assert.equal(mb.source, "reference");
   assert.equal(mb.road, "나길 7");
 });
+
+test("areas without an official day zone use territory main-road deliveries, not reference addresses", () => {
+  const far = {
+    id: "주간-멀리",
+    name: "주간-멀리",
+    kind: "주간",
+    ring: [[37.2800, 127.0600], [37.2800, 127.0610], [37.2810, 127.0610], [37.2810, 127.0600]],
+    roads: ["먼길"],
+    refs: [{ roadKey: "먼길", road: "먼길 1", jibun: "원천동 1", lat: 37.2805, lon: 127.0605 }],
+  };
+  const stops = [
+    { id: "a", kind: "주간", lat: 37.273604, lon: 127.052603, road: "영통구 중부대로 335", jibun: "영통구 원천동 96-1", t: "19:10", name: "" },
+    { id: "e", kind: "주간", lat: 37.2742, lon: 127.0519, road: "영통구 동수원로 542-13", jibun: "영통구 원천동 615", t: "20:20", name: "" },
+    { id: "i", kind: "주간", lat: 37.274821, lon: 127.050956, road: "영통구 월드컵로97번길 65", jibun: "영통구 원천동 623", t: "21:10", name: "" },
+  ];
+  const mapped = mapStopsForZone(stops, { dayZones: [far] });
+  const refs = mapped.filter((stop) => stop.source === "reference");
+  assert.equal(refs.length, 1);
+  assert.equal(refs[0].road, "먼길 1");
+  const leftover = mapped.filter((stop) => stop.zoneId === "주간 1구역" && !stop.complex);
+  const keys = leftover.map((stop) => stop.roadKey).sort();
+  assert.deepEqual(keys, ["동수원로", "월드컵로", "중부대로"]);
+  const world = leftover.find((stop) => stop.roadKey === "월드컵로");
+  assert.notEqual(world.source, "reference");
+  assert.equal(world.onMainRoad, false);
+  assert.equal(world.road, "영통구 월드컵로97번길 65");
+  assert.equal(leftover.every((stop) => stop.source !== "reference"), true);
+  assert.equal(mapped.some((stop) => /동수원로551번길 5|월드컵로 85|중부대로 283-5|동수원로 535|월드컵로149번길 16/.test(stop.road || "")), false);
+});
