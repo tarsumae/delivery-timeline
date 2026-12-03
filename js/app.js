@@ -21,6 +21,11 @@ import {
   openRing,
   officialDayZones,
   normalizeDayZones,
+  officialRoadOverlay,
+  normalizeRoadOverlay,
+  midPathPoint,
+  walkPath,
+  labelAngle,
 } from "./timeline.js";
 
 const STORAGE_KEY = "delivery-timeline.v1.password";
@@ -37,6 +42,7 @@ const state = {
   night: true,
   day: true,
   showPath: false,
+  showRoadOverlay: true,
   selectedId: null,
 };
 
@@ -188,6 +194,8 @@ function syncToggles() {
   $("toggle-night").setAttribute("aria-pressed", state.night ? "true" : "false");
   $("toggle-day").setAttribute("aria-pressed", state.day ? "true" : "false");
   $("toggle-path").setAttribute("aria-pressed", state.showPath ? "true" : "false");
+  const roads = $("toggle-roads");
+  if (roads) roads.setAttribute("aria-pressed", state.showRoadOverlay ? "true" : "false");
 }
 
 function filtersLabel() {
@@ -542,6 +550,25 @@ function zoneLabelIcon(name) {
   };
 }
 
+
+function onewayArrowIcon(angle, unverified) {
+  const cls = unverified ? "oneway-arrow is-unverified" : "oneway-arrow";
+  return {
+    content: `<div class="oneway-arrow-wrap" style="transform:rotate(${Number(angle) || 0}deg)"><span class="${cls}"></span></div>`,
+    size: new naver.maps.Size(24, 24),
+    anchor: new naver.maps.Point(12, 12),
+  };
+}
+
+function branchLabelIcon(name, bearing) {
+  const angle = labelAngle(bearing);
+  return {
+    content: `<div class="branch-road-label-wrap" style="transform:rotate(${angle}deg)"><span class="branch-road-label">${escapeHtml(name)}</span></div>`,
+    size: new naver.maps.Size(180, 28),
+    anchor: new naver.maps.Point(90, 14),
+  };
+}
+
 function toLatLngs(ring) {
   return (ring || []).map(([lat, lon]) => new naver.maps.LatLng(lat, lon));
 }
@@ -567,6 +594,9 @@ const mapCtl = {
   drawnVertices: [],
   drawnLabels: [],
   drawnLine: null,
+  roadLines: [],
+  roadArrows: [],
+  roadLabels: [],
   sig: "",
   authFailed: false,
   note: "",
@@ -664,6 +694,7 @@ const mapCtl = {
       pixelOffset: new naver.maps.Point(0, -16),
     });
     naver.maps.Event.addListener(this.map, "click", (event) => handleMapClick(event));
+    naver.maps.Event.addListener(this.map, "zoom_changed", () => this.renderRoadOverlay());
     this.backend = "naver";
     schemaEl.hidden = true;
     mapNote.hidden = true;
@@ -700,7 +731,11 @@ const mapCtl = {
       if (this.backend === "schema") redrew = true;
     }
     this.highlight();
-    if (this.backend === "naver") this.renderOfficial();
+    if (this.backend === "naver") {
+      this.renderOfficial();
+    this.renderRoadOverlay();
+      this.renderRoadOverlay();
+    }
     if (redrew && state.selectedId) {
       const stop = view.stops.find((item) => item.id === state.selectedId);
       if (stop) this.open(stop, { zoom: false });
@@ -718,6 +753,7 @@ const mapCtl = {
     this.markers = [];
     this.lines = [];
     this.clearOfficial();
+    this.clearRoadOverlay();
   },
 
   clearOfficial() {
@@ -758,6 +794,82 @@ const mapCtl = {
           },
         }));
       }
+    }
+  },
+
+
+  clearRoadOverlay() {
+    for (const line of this.roadLines || []) line.setMap(null);
+    for (const marker of this.roadArrows || []) marker.setMap(null);
+    for (const marker of this.roadLabels || []) marker.setMap(null);
+    this.roadLines = [];
+    this.roadArrows = [];
+    this.roadLabels = [];
+  },
+
+  renderRoadOverlay() {
+    this.clearRoadOverlay();
+    if (!state.showRoadOverlay) return;
+    if (this.backend !== "naver" || !this.map || !window.naver || !naver.maps.Polyline) return;
+    const overlay = officialRoadOverlay(state.timeline);
+    const zoom = typeof this.map.getZoom === "function" ? this.map.getZoom() : 16;
+    const showArrows = zoom >= 14;
+    const showLabels = zoom >= 15;
+    for (const item of overlay.oneways || []) {
+      const unverified = item.status === "unverified";
+      this.roadLines.push(new naver.maps.Polyline({
+        map: this.map,
+        path: toLatLngs(item.path),
+        strokeColor: unverified ? "#E67800" : "#C81432",
+        strokeOpacity: unverified ? 0.8 : 0.92,
+        strokeWeight: 3,
+        strokeStyle: unverified ? "dash" : "solid",
+        strokeLineCap: "round",
+        strokeLineJoin: "round",
+        clickable: false,
+        zIndex: 3,
+      }));
+      if (showArrows) {
+        for (const pt of walkPath(item.path, 55, 16)) {
+          this.roadArrows.push(new naver.maps.Marker({
+            map: this.map,
+            position: new naver.maps.LatLng(pt.lat, pt.lon),
+            clickable: false,
+            zIndex: 7,
+            icon: onewayArrowIcon(pt.angle, unverified),
+          }));
+        }
+      }
+    }
+    const placedLabels = [];
+    for (const item of overlay.branches || []) {
+      this.roadLines.push(new naver.maps.Polyline({
+        map: this.map,
+        path: toLatLngs(item.path),
+        strokeColor: "#5C564E",
+        strokeOpacity: 0.22,
+        strokeWeight: 2,
+        clickable: false,
+        zIndex: 3,
+      }));
+      if (!showLabels) continue;
+      const mid = midPathPoint(item.path);
+      if (!mid) continue;
+      const nearby = placedLabels.some((prev) => {
+        if (prev.name !== item.name) return false;
+        const dy = (mid.lat - prev.lat) * 111320;
+        const dx = (mid.lon - prev.lon) * 111320 * Math.cos(((mid.lat + prev.lat) / 2) * Math.PI / 180);
+        return Math.hypot(dx, dy) < 90;
+      });
+      if (nearby) continue;
+      placedLabels.push({ name: item.name, lat: mid.lat, lon: mid.lon });
+      this.roadLabels.push(new naver.maps.Marker({
+        map: this.map,
+        position: new naver.maps.LatLng(mid.lat, mid.lon),
+        clickable: false,
+        zIndex: 8,
+        icon: branchLabelIcon(item.name, mid.angle),
+      }));
     }
   },
 
@@ -865,6 +977,7 @@ const mapCtl = {
     }
     if (draw.mode) setMarkersClickable(false);
     this.renderOfficial();
+    this.renderRoadOverlay();
     this.renderDrawn();
   },
 
@@ -1160,6 +1273,7 @@ async function unlock(password, remember) {
   state.night = true;
   state.day = true;
   state.showPath = false;
+  state.showRoadOverlay = true;
   state.selectedId = null;
   writeSaved(remember ? password : "");
   passwordInput.value = "";
@@ -1226,6 +1340,11 @@ function bind() {
     state.showPath = !state.showPath;
     render({ fit: false });
   });
+  $("toggle-roads").addEventListener("click", () => {
+    state.showRoadOverlay = !state.showRoadOverlay;
+    syncToggles();
+    if (mapCtl) mapCtl.renderRoadOverlay();
+  });
   $("draw-btn").addEventListener("click", () => setDrawMode(!draw.mode));
   $("draw-undo").addEventListener("click", () => undoDraftVertex());
   $("draw-done").addEventListener("click", () => finishDraft());
@@ -1280,6 +1399,22 @@ if (typeof window !== "undefined") {
     },
     officialZones() {
       return officialDayZones(state.timeline);
+    },
+    setRoadOverlay(overlay) {
+      if (!state.timeline) return false;
+      state.timeline.roadOverlay = normalizeRoadOverlay(overlay);
+      if (mapCtl) mapCtl.renderRoadOverlay();
+      return true;
+    },
+    roadOverlay() {
+      return officialRoadOverlay(state.timeline);
+    },
+    setMapView(lat, lon, zoom) {
+      if (!mapCtl || !mapCtl.map) return false;
+      if (lat != null && lon != null) mapCtl.map.setCenter(new naver.maps.LatLng(lat, lon));
+      if (zoom != null && typeof mapCtl.map.setZoom === "function") mapCtl.map.setZoom(zoom);
+      mapCtl.renderRoadOverlay();
+      return true;
     },
   };
 }

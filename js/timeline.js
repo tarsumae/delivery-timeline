@@ -53,7 +53,7 @@ export function normalize(data) {
       })),
     })),
   }));
-  return { days, dayZones: normalizeDayZones(data.dayZones) };
+  return { days, dayZones: normalizeDayZones(data.dayZones), roadOverlay: normalizeRoadOverlay(data.roadOverlay) };
 }
 
 export function datesOf(timeline) {
@@ -1131,6 +1131,131 @@ export function normalizeDayZones(raw) {
 
 export function officialDayZones(timeline) {
   return timeline && Array.isArray(timeline.dayZones) ? timeline.dayZones : [];
+}
+
+export function branchRoadLabel(name) {
+  let text = asString(name);
+  text = text.replace(/^(?:경기도?\s+)?(?:수원시\s+)?영통구\s+/, "");
+  text = text.replace(/\s+/g, "");
+  return text.replace(/번길$/, "");
+}
+
+function asLatLonPath(raw) {
+  if (!Array.isArray(raw) || raw.length < 2) return [];
+  const path = [];
+  for (const pair of raw) {
+    if (!pair || pair.length < 2) continue;
+    const lat = Number(pair[0]);
+    const lon = Number(pair[1]);
+    if (!Number.isFinite(lat) || !Number.isFinite(lon)) continue;
+    if (lat < -90 || lat > 90 || lon < -180 || lon > 180) continue;
+    path.push([lat, lon]);
+  }
+  return path.length >= 2 ? path : [];
+}
+
+export function normalizeRoadOverlay(raw) {
+  if (!raw || typeof raw !== "object") return { branches: [], oneways: [] };
+  const branches = [];
+  for (const item of raw.branches || []) {
+    if (!item) continue;
+    const name = branchRoadLabel(item.name);
+    const path = asLatLonPath(item.path);
+    if (!name || !path.length) continue;
+    branches.push({ name, path });
+  }
+  const oneways = [];
+  for (const item of raw.oneways || []) {
+    if (!item) continue;
+    const status = item.status === "unverified" ? "unverified" : item.status === "confirmed" ? "confirmed" : "";
+    const path = asLatLonPath(item.path);
+    if (!status || !path.length) continue;
+    oneways.push({ path, status });
+  }
+  return { branches, oneways };
+}
+
+export function officialRoadOverlay(timeline) {
+  if (timeline && timeline.roadOverlay && typeof timeline.roadOverlay === "object") {
+    return timeline.roadOverlay;
+  }
+  return { branches: [], oneways: [] };
+}
+
+export function pathLengthM(path) {
+  let total = 0;
+  for (let i = 0; i < (path || []).length - 1; i += 1) {
+    total += segmentMeters(path[i], path[i + 1]);
+  }
+  return total;
+}
+
+function segmentMeters(a, b) {
+  const mid = ((a[0] + b[0]) / 2) * Math.PI / 180;
+  const dy = (b[0] - a[0]) * 111320;
+  const dx = (b[1] - a[1]) * 111320 * Math.cos(mid);
+  return Math.hypot(dx, dy);
+}
+
+export function pathBearing(a, b) {
+  const mid = ((a[0] + b[0]) / 2) * Math.PI / 180;
+  const dy = (b[0] - a[0]) * 111320;
+  const dx = (b[1] - a[1]) * 111320 * Math.cos(mid);
+  let ang = Math.atan2(dx, dy) * 180 / Math.PI;
+  if (ang < 0) ang += 360;
+  return ang;
+}
+
+export function pointAlongPath(path, at) {
+  if (!path || path.length < 2) return null;
+  let remain = Math.max(0, at);
+  for (let i = 0; i < path.length - 1; i += 1) {
+    const span = segmentMeters(path[i], path[i + 1]);
+    if (span >= remain || i === path.length - 2) {
+      const t = span === 0 ? 0 : Math.min(1, remain / span);
+      return {
+        lat: path[i][0] + (path[i + 1][0] - path[i][0]) * t,
+        lon: path[i][1] + (path[i + 1][1] - path[i][1]) * t,
+        angle: pathBearing(path[i], path[i + 1]),
+      };
+    }
+    remain -= span;
+  }
+  const last = path[path.length - 1];
+  return { lat: last[0], lon: last[1], angle: pathBearing(path[path.length - 2], last) };
+}
+
+export function midPathPoint(path) {
+  return pointAlongPath(path, pathLengthM(path) / 2);
+}
+
+export function walkPath(path, spacing = 55, pad = 16) {
+  const total = pathLengthM(path);
+  if (total < 12 || !path || path.length < 2) return [];
+  if (total < spacing) {
+    const mid = midPathPoint(path);
+    return mid ? [mid] : [];
+  }
+  const start = Math.min(pad, total / 4);
+  const end = Math.max(start, total - Math.min(pad, total / 4));
+  const span = end - start;
+  const count = Math.max(1, Math.round(span / spacing));
+  const step = span / count;
+  const points = [];
+  for (let i = 0; i <= count; i += 1) {
+    const pt = pointAlongPath(path, start + step * i);
+    if (pt) points.push(pt);
+  }
+  return points;
+}
+
+export function labelAngle(bearing) {
+  let angle = Number(bearing) || 0;
+  while (angle > 180) angle -= 360;
+  while (angle < -180) angle += 360;
+  if (angle > 90) angle -= 180;
+  if (angle < -90) angle += 180;
+  return angle;
 }
 
 export function findOfficialDayZoneAt(lat, lon, zones) {

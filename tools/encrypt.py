@@ -130,6 +130,30 @@ def validate_day_zones(data) -> None:
                 require(not (lat == 0 and lon == 0), f"{loc} zero point")
 
 
+
+def validate_road_overlay(data) -> None:
+    overlay = data.get("roadOverlay")
+    if overlay is None:
+        return
+    require(isinstance(overlay, dict), "roadOverlay must be an object")
+    branches = overlay.get("branches")
+    if branches is not None:
+        require(isinstance(branches, list), "roadOverlay.branches must be a list")
+        for i, item in enumerate(branches):
+            where = f"roadOverlay.branches[{i}]"
+            require(isinstance(item, dict), f"{where} must be an object")
+            require(isinstance(item.get("name"), str) and item["name"].strip(), f"{where} missing name")
+            validate_path(item.get("path"), where)
+    oneways = overlay.get("oneways")
+    if oneways is not None:
+        require(isinstance(oneways, list), "roadOverlay.oneways must be a list")
+        for i, item in enumerate(oneways):
+            where = f"roadOverlay.oneways[{i}]"
+            require(isinstance(item, dict), f"{where} must be an object")
+            require(item.get("status") in {"confirmed", "unverified"}, f"{where} bad status")
+            validate_path(item.get("path"), where)
+
+
 def validate(data) -> int:
     require(isinstance(data, dict) and isinstance(data.get("days"), list), "days must be a list")
     require(len(data["days"]) >= 1, "days is empty")

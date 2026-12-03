@@ -802,3 +802,46 @@ body.zone-drawing .rep-label {
 .dot-btn[data-kind="주간"][data-source="reference"] {
   --c: #F0A36A;
 }
+
+.branch-road-label-wrap {
+  width: 180px;
+  height: 28px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+.branch-road-label {
+  font-weight: 700;
+  font-size: 13px;
+  line-height: 1.15;
+  color: #191410;
+  white-space: nowrap;
+  pointer-events: none;
+  letter-spacing: -0.03em;
+  text-shadow:
+    -1.2px -1.2px 0 #fff,
+     1.2px -1.2px 0 #fff,
+    -1.2px  1.2px 0 #fff,
+     1.2px  1.2px 0 #fff,
+     0 0 3px #fff;
+}
+.oneway-arrow-wrap {
+  width: 24px;
+  height: 24px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+.oneway-arrow {
+  width: 0;
+  height: 0;
+  border-left: 5px solid transparent;
+  border-right: 5px solid transparent;
+  border-bottom: 13px solid #C81432;
+  filter: drop-shadow(0 0 1.2px #fff) drop-shadow(0 0 1.2px #fff);
+}
+.oneway-arrow.is-unverified {
+  border-bottom-color: #E67800;
+}
