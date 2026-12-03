@@ -25,7 +25,13 @@ import {
   normalizeRoadOverlay,
   midPathPoint,
   walkPath,
-  labelAngle,
+  pathLengthM,
+  branchLabelMetrics,
+  labelBoxAt,
+  pickBranchLabels,
+  clusterBranchCandidates,
+  offsetLatLon,
+  mercatorXY,
 } from "./timeline.js";
 
 const STORAGE_KEY = "delivery-timeline.v1.password";
@@ -560,13 +566,67 @@ function onewayArrowIcon(angle, unverified) {
   };
 }
 
-function branchLabelIcon(name, bearing) {
-  const angle = labelAngle(bearing);
+function branchLabelIcon(name) {
+  const { width, height } = branchLabelMetrics(name);
   return {
-    content: `<div class="branch-road-label-wrap" style="transform:rotate(${angle}deg)"><span class="branch-road-label">${escapeHtml(name)}</span></div>`,
-    size: new naver.maps.Size(180, 28),
-    anchor: new naver.maps.Point(90, 14),
+    content: `<div class="branch-road-label">${escapeHtml(name)}</div>`,
+    size: new naver.maps.Size(width, height),
+    anchor: new naver.maps.Point(width / 2, height / 2),
   };
+}
+
+function mapPointToPx(map, lat, lon) {
+  if (map && typeof map.toPx === "function") {
+    const ll = new naver.maps.LatLng(lat, lon);
+    const pt = map.toPx(ll);
+    return { x: pt.x, y: pt.y };
+  }
+  const zoom = typeof map.getZoom === "function" ? map.getZoom() : 16;
+  const center = map.getCenter();
+  const clat = typeof center.lat === "function" ? center.lat() : Number(center.lat);
+  const clon = typeof center.lng === "function" ? center.lng() : Number(center.lng);
+  let width = 400;
+  let height = 820;
+  if (typeof map.getSize === "function") {
+    const size = map.getSize();
+    width = size.width;
+    height = size.height;
+  } else if (map.el) {
+    width = map.el.clientWidth;
+    height = map.el.clientHeight;
+  }
+  const point = mercatorXY(lat, lon, zoom);
+  const origin = mercatorXY(clat, clon, zoom);
+  return { x: point.x - origin.x + width / 2, y: point.y - origin.y + height / 2 };
+}
+
+function stopMarkerBox(px) {
+  return { x: px.x - 22, y: px.y - 22, w: 44, h: 44 };
+}
+
+function arrowMarkerBox(px) {
+  return { x: px.x - 12, y: px.y - 12, w: 24, h: 24 };
+}
+
+function mapChromeBoxes(map) {
+  let width = 400;
+  let height = 820;
+  if (map && typeof map.getSize === "function") {
+    const size = map.getSize();
+    width = size.width;
+    height = size.height;
+  } else if (map && map.el) {
+    width = map.el.clientWidth;
+    height = map.el.clientHeight;
+  }
+  return [
+    { x: -40, y: -40, w: width + 80, h: 40 },
+    { x: -40, y: height, w: width + 80, h: 40 },
+    { x: -40, y: 0, w: 40, h: height },
+    { x: width, y: 0, w: 40, h: height },
+    { x: 0, y: height - 58, w: 96, h: 58 },
+    { x: width - 52, y: height / 2 - 36, w: 52, h: 72 },
+  ];
 }
 
 function toLatLngs(ring) {
@@ -841,7 +901,7 @@ const mapCtl = {
         }
       }
     }
-    const placedLabels = [];
+    const candidates = [];
     for (const item of overlay.branches || []) {
       this.roadLines.push(new naver.maps.Polyline({
         map: this.map,
@@ -855,21 +915,42 @@ const mapCtl = {
       if (!showLabels) continue;
       const mid = midPathPoint(item.path);
       if (!mid) continue;
-      const nearby = placedLabels.some((prev) => {
-        if (prev.name !== item.name) return false;
-        const dy = (mid.lat - prev.lat) * 111320;
-        const dx = (mid.lon - prev.lon) * 111320 * Math.cos(((mid.lat + prev.lat) / 2) * Math.PI / 180);
-        return Math.hypot(dx, dy) < 90;
+      const px = mapPointToPx(this.map, mid.lat, mid.lon);
+      candidates.push({
+        name: item.name,
+        lat: mid.lat,
+        lon: mid.lon,
+        x: px.x,
+        y: px.y,
+        length: pathLengthM(item.path),
       });
-      if (nearby) continue;
-      placedLabels.push({ name: item.name, lat: mid.lat, lon: mid.lon });
-      this.roadLabels.push(new naver.maps.Marker({
-        map: this.map,
-        position: new naver.maps.LatLng(mid.lat, mid.lon),
-        clickable: false,
-        zIndex: 8,
-        icon: branchLabelIcon(item.name, mid.angle),
-      }));
+    }
+    if (showLabels) {
+      const zoom = typeof this.map.getZoom === "function" ? this.map.getZoom() : 16;
+      const obstacles = [];
+      for (const stop of this.mapStops || []) {
+        obstacles.push(stopMarkerBox(mapPointToPx(this.map, Number(stop.lat), Number(stop.lon))));
+      }
+      if (showArrows) {
+        for (const item of overlay.oneways || []) {
+          for (const pt of walkPath(item.path, 55, 16)) {
+            obstacles.push(arrowMarkerBox(mapPointToPx(this.map, pt.lat, pt.lon)));
+          }
+        }
+      }
+      const picked = pickBranchLabels(clusterBranchCandidates(candidates, 160), obstacles.concat(mapChromeBoxes(this.map)));
+      for (const item of picked) {
+        const pos = (item.dx || item.dy)
+          ? offsetLatLon(item.lat, item.lon, item.dx, item.dy, zoom)
+          : { lat: item.lat, lon: item.lon };
+        this.roadLabels.push(new naver.maps.Marker({
+          map: this.map,
+          position: new naver.maps.LatLng(pos.lat, pos.lon),
+          clickable: false,
+          zIndex: 8,
+          icon: branchLabelIcon(item.name),
+        }));
+      }
     }
   },
 

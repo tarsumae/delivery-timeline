@@ -1521,3 +1521,100 @@ export function findDrawnPolygonAt(lat, lon, polygons) {
   }
   return null;
 }
+
+
+export const BRANCH_LABEL_FONT = 14;
+export const BRANCH_LABEL_PAD_X = 10;
+export const BRANCH_LABEL_H = 24;
+export const BRANCH_LABEL_NUDGES = [
+  [0, 0], [0, -12], [0, 12], [0, -22], [0, 22], [0, -34], [0, 34],
+  [-16, 0], [16, 0], [-16, -12], [16, -12], [-16, 12], [16, 12],
+  [-16, -34], [16, -34], [-16, 34], [16, 34],
+];
+
+export function branchLabelMetrics(name) {
+  const text = String(name || "");
+  const width = Math.ceil(Math.max(24, text.length * BRANCH_LABEL_FONT + BRANCH_LABEL_PAD_X * 2));
+  return { width, height: BRANCH_LABEL_H };
+}
+
+export function labelBoxAt(name, cx, cy) {
+  const { width, height } = branchLabelMetrics(name);
+  return { x: cx - width / 2, y: cy - height / 2, w: width, h: height, name };
+}
+
+export function boxesOverlap(a, b, gap = 3) {
+  if (!a || !b) return false;
+  return a.x < b.x + b.w + gap && a.x + a.w + gap > b.x && a.y < b.y + b.h + gap && a.y + a.h + gap > b.y;
+}
+
+export function pickBranchLabels(candidates, obstacles, nudges = BRANCH_LABEL_NUDGES) {
+  const sorted = (candidates || []).slice().sort((a, b) => {
+    const len = (b.length || 0) - (a.length || 0);
+    if (len) return len;
+    return String(a.name).localeCompare(String(b.name), "ko");
+  });
+  const blocked = (obstacles || []).slice();
+  const placed = [];
+  for (const item of sorted) {
+    let chosen = null;
+    for (const [dx, dy] of nudges) {
+      const box = labelBoxAt(item.name, item.x + dx, item.y + dy);
+      if (blocked.some((other) => boxesOverlap(box, other))) continue;
+      chosen = {
+        name: item.name,
+        x: item.x + dx,
+        y: item.y + dy,
+        dx,
+        dy,
+        length: item.length || 0,
+        lat: item.lat,
+        lon: item.lon,
+        box,
+      };
+      break;
+    }
+    if (!chosen) continue;
+    placed.push(chosen);
+    blocked.push(chosen.box);
+  }
+  return placed;
+}
+
+export function offsetLatLon(lat, lon, dx, dy, zoom) {
+  const z = zoom == null ? 16 : zoom;
+  const start = mercatorXY(lat, lon, z);
+  return mercatorToLatLon(start.x + dx, start.y + dy, z);
+}
+
+export function mercatorXY(lat, lon, zoom) {
+  const scale = 256 * 2 ** zoom;
+  const x = (lon + 180) / 360 * scale;
+  const s = Math.sin(lat * Math.PI / 180);
+  const y = (0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * scale;
+  return { x, y };
+}
+
+export function mercatorToLatLon(x, y, zoom) {
+  const scale = 256 * 2 ** zoom;
+  const lon = x / scale * 360 - 180;
+  const n = Math.PI - 2 * Math.PI * y / scale;
+  const lat = 180 / Math.PI * Math.atan(0.5 * (Math.exp(n) - Math.exp(-n)));
+  return { lat, lon };
+}
+
+export function clusterBranchCandidates(items, radiusM = 90) {
+  const sorted = (items || []).slice().sort((a, b) => (b.length || 0) - (a.length || 0));
+  const kept = [];
+  for (const item of sorted) {
+    const dup = kept.some((prev) => {
+      if (prev.name !== item.name) return false;
+      const midLat = ((prev.lat + item.lat) / 2) * Math.PI / 180;
+      const dy = (item.lat - prev.lat) * 111320;
+      const dx = (item.lon - prev.lon) * 111320 * Math.cos(midLat);
+      return Math.hypot(dx, dy) < radiusM;
+    });
+    if (!dup) kept.push(item);
+  }
+  return kept;
+}

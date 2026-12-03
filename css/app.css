@@ -803,28 +803,33 @@ body.zone-drawing .rep-label {
   --c: #F0A36A;
 }
 
-.branch-road-label-wrap {
-  width: 180px;
-  height: 28px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  pointer-events: none;
-}
+.branch-road-label-wrap,
 .branch-road-label {
+  display: inline-block;
+  box-sizing: border-box;
+  width: max-content;
+  max-width: none;
+  height: 24px;
+  line-height: 24px;
+  padding: 0 6px;
   font-weight: 700;
-  font-size: 13px;
-  line-height: 1.15;
+  font-size: 14px;
   color: #191410;
   white-space: nowrap;
+  word-break: keep-all;
+  overflow: visible;
+  writing-mode: horizontal-tb;
+  text-orientation: mixed;
+  transform: none;
+  letter-spacing: 0;
   pointer-events: none;
-  letter-spacing: -0.03em;
   text-shadow:
     -1.2px -1.2px 0 #fff,
      1.2px -1.2px 0 #fff,
     -1.2px  1.2px 0 #fff,
      1.2px  1.2px 0 #fff,
-     0 0 3px #fff;
+     0 0 3px #fff,
+     0 0 5px #fff;
 }
 .oneway-arrow-wrap {
   width: 24px;
