@@ -14,6 +14,12 @@
         document.documentElement.classList.add("booting");
       }
     } catch (e) {}
+    try {
+      if (location.hash === "#plan" || /(?:^|[?&])plan(?:&|=|$)/.test(location.search)) {
+        document.documentElement.classList.add("plan-view");
+        document.documentElement.classList.remove("booting");
+      }
+    } catch (e) {}
   </script>
 </head>
 <body>
@@ -43,6 +49,7 @@
         <button id="filters-btn" type="button" aria-expanded="false" aria-controls="controls">
           <span id="filters-label"></span>
         </button>
+        <a id="plan-link" href="?plan">평면도</a>
         <button id="lock-btn" type="button">잠금</button>
       </div>
     </header>
@@ -90,6 +97,15 @@
     </div>
   </div>
 
+  <div id="plan-page" hidden>
+    <a class="plan-back" href="./">← 지도</a>
+    <div id="plan-map"></div>
+    <div class="plan-zoom">
+      <button type="button" id="plan-zoom-in" aria-label="확대">+</button>
+      <button type="button" id="plan-zoom-out" aria-label="축소">−</button>
+    </div>
+    <p id="plan-note" class="plan-note" hidden></p>
+  </div>
   <noscript><p class="noscript">이 페이지는 브라우저에서 기록을 복호화합니다. JavaScript를 켜 주세요.</p></noscript>
   <script src="config.js"></script>
   <script type="module" src="js/app.js"></script>

@@ -198,13 +198,21 @@ html.booting #sample-hint { display: none !important; }
 }
 
 #filters-btn,
-#lock-btn {
+#lock-btn,
+#plan-link {
   min-height: 44px;
   padding: 0 14px;
   background: transparent;
   color: #fff;
   border: 1px solid rgba(255, 255, 255, 0.45);
   border-radius: 999px;
+}
+
+#plan-link {
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
+  font-weight: 700;
 }
 
 #filters-btn {
@@ -850,3 +858,90 @@ body.zone-drawing .rep-label {
 .oneway-arrow.is-unverified {
   border-bottom-color: #E67800;
 }
+
+html.plan-view,
+html.plan-view body {
+  background: #F3EFE8;
+}
+
+html.plan-view .lock,
+html.plan-view .app,
+html.plan-view .noscript {
+  display: none !important;
+}
+
+html.plan-view #plan-page {
+  display: block !important;
+}
+
+#plan-page {
+  display: none;
+  position: fixed;
+  inset: 0;
+  z-index: 6;
+  background: #F3EFE8;
+}
+
+#plan-map {
+  position: absolute;
+  inset: 0;
+}
+
+.plan-back {
+  position: absolute;
+  top: calc(8px + env(safe-area-inset-top));
+  left: calc(8px + env(safe-area-inset-left));
+  z-index: 2;
+  min-height: 44px;
+  padding: 0 14px;
+  display: inline-flex;
+  align-items: center;
+  background: #231F1B;
+  color: #fff;
+  text-decoration: none;
+  font-size: 15px;
+  font-weight: 700;
+  border-radius: 999px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.28);
+}
+
+.plan-zoom {
+  position: absolute;
+  right: calc(8px + env(safe-area-inset-right));
+  top: 50%;
+  z-index: 2;
+  transform: translateY(-50%);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.plan-zoom button {
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: 10px;
+  background: #231F1B;
+  color: #fff;
+  font-size: 24px;
+  font-weight: 700;
+  line-height: 1;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.28);
+}
+
+.plan-note {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 2;
+  margin: 0;
+  padding: 12px 16px;
+  background: #231F1B;
+  color: #fff;
+  border-radius: 12px;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.plan-note[hidden] { display: none !important; }

@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="robots" content="noindex">
+  <meta name="theme-color" content="#231F1B">
+  <meta name="color-scheme" content="light">
+  <title>평면도</title>
+  <style>
+    html, body {
+      margin: 0;
+      height: 100%;
+      background: #F3EFE8;
+      font-family: "Noto Sans KR", "SamsungOne", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+    }
+    body { overflow: hidden; overscroll-behavior: none; }
+    #map {
+      position: absolute;
+      inset: 0;
+    }
+    .back {
+      position: absolute;
+      top: calc(8px + env(safe-area-inset-top));
+      left: calc(8px + env(safe-area-inset-left));
+      z-index: 2;
+      min-height: 44px;
+      padding: 0 14px;
+      display: inline-flex;
+      align-items: center;
+      background: #231F1B;
+      color: #fff;
+      text-decoration: none;
+      font-size: 15px;
+      font-weight: 700;
+      border-radius: 999px;
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.28);
+    }
+    .zoom {
+      position: absolute;
+      right: calc(8px + env(safe-area-inset-right));
+      top: 50%;
+      z-index: 2;
+      transform: translateY(-50%);
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .zoom button {
+      width: 44px;
+      height: 44px;
+      border: 0;
+      border-radius: 10px;
+      background: #231F1B;
+      color: #fff;
+      font-size: 24px;
+      font-weight: 700;
+      line-height: 1;
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.28);
+    }
+    .note {
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      transform: translate(-50%, -50%);
+      z-index: 2;
+      margin: 0;
+      padding: 12px 16px;
+      background: #231F1B;
+      color: #fff;
+      border-radius: 12px;
+      font-size: 15px;
+      font-weight: 700;
+    }
+    .note[hidden] { display: none !important; }
+  </style>
+</head>
+<body>
+  <a class="back" href="./">← 지도</a>
+  <div id="map"></div>
+  <div class="zoom">
+    <button type="button" id="zoom-in" aria-label="확대">+</button>
+    <button type="button" id="zoom-out" aria-label="축소">−</button>
+  </div>
+  <p id="note" class="note" hidden></p>
+  <noscript><p class="note">지도를 보려면 JavaScript를 켜 주세요.</p></noscript>
+  <script src="config.js"></script>
+  <script>
+    (function () {
+      // Rough delivery-territory box only. No stop coordinates, no encrypted data.
+      const SW = [37.247, 127.037];
+      const NE = [37.286, 127.068];
+      const note = document.getElementById("note");
+      const mapEl = document.getElementById("map");
+
+      function showNote(text) {
+        note.hidden = false;
+        note.textContent = text;
+      }
+
+      function loadMaps(id) {
+        return new Promise(function (resolve, reject) {
+          if (window.naver && window.naver.maps && window.naver.maps.Map) {
+            resolve();
+            return;
+          }
+          window.navermap_authFailure = function () {
+            showNote("지도를 불러오지 못했습니다.");
+          };
+          const script = document.createElement("script");
+          script.src = "https://oapi.map.naver.com/openapi/v3/maps.js?ncpKeyId=" + encodeURIComponent(id);
+          script.async = true;
+          script.onload = function () { resolve(); };
+          script.onerror = function () { reject(new Error("map")); };
+          document.head.appendChild(script);
+        });
+      }
+
+      async function boot() {
+        const id = String(window.NAVER_CLIENT_ID || "").trim();
+        if (!id) {
+          showNote("지도를 불러오지 못했습니다.");
+          return;
+        }
+        try {
+          await loadMaps(id);
+        } catch (err) {
+          showNote("지도를 불러오지 못했습니다.");
+          return;
+        }
+        if (!window.naver || !naver.maps || !naver.maps.Map) {
+          showNote("지도를 불러오지 못했습니다.");
+          return;
+        }
+        const options = {
+          zoom: 16,
+          center: new naver.maps.LatLng(37.263, 127.049),
+          scaleControl: false,
+          mapDataControl: false,
+          mapTypeControl: false,
+          logoControl: true,
+          zoomControl: false,
+        };
+        const styleApi = naver.maps.NaverStyleMapTypeOptions;
+        if (styleApi && typeof styleApi.getNormalMap === "function") {
+          try {
+            const typeId = (naver.maps.MapTypeId && naver.maps.MapTypeId.NORMAL) || "normal";
+            options.mapTypes = new naver.maps.MapTypeRegistry({
+              [typeId]: styleApi.getNormalMap({ overlayType: "bg.ol" }),
+            });
+            options.mapTypeId = typeId;
+          } catch (err) {
+            // Keep the default base map if the style helper is unavailable.
+          }
+        }
+        const map = new naver.maps.Map(mapEl, options);
+        const bounds = new naver.maps.LatLngBounds(
+          new naver.maps.LatLng(SW[0], SW[1]),
+          new naver.maps.LatLng(NE[0], NE[1])
+        );
+        try {
+          map.fitBounds(bounds, { top: 24, right: 56, bottom: 24, left: 24 });
+        } catch (err) {
+          map.fitBounds(bounds);
+        }
+        document.getElementById("zoom-in").addEventListener("click", function () {
+          map.setZoom(map.getZoom() + 1);
+        });
+        document.getElementById("zoom-out").addEventListener("click", function () {
+          map.setZoom(map.getZoom() - 1);
+        });
+        window.__planMap = map;
+      }
+
+      boot();
+    })();
+  </script>
+</body>
+</html>

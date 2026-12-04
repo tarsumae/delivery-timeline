@@ -1442,7 +1442,86 @@ function bind() {
   syncDrawUi();
 }
 
+function isPlanView() {
+  try {
+    return location.hash === "#plan" || /(?:^|[?&])plan(?:&|=|$)/.test(location.search);
+  } catch (err) {
+    return false;
+  }
+}
+
+async function bootPlan() {
+  // Label-free roads + building footprints only. No encrypted timeline, no overlays.
+  const SW = [37.247, 127.037];
+  const NE = [37.286, 127.068];
+  const page = $("plan-page");
+  const mapEl = $("plan-map");
+  const note = $("plan-note");
+  document.documentElement.classList.add("plan-view");
+  if (page) page.hidden = false;
+  function showNote(text) {
+    if (!note) return;
+    note.hidden = false;
+    note.textContent = text;
+  }
+  const id = clientId();
+  if (!id) {
+    showNote("지도를 불러오지 못했습니다.");
+    return;
+  }
+  try {
+    await loadNaver(id, () => showNote("지도를 불러오지 못했습니다."));
+  } catch (err) {
+    showNote("지도를 불러오지 못했습니다.");
+    return;
+  }
+  if (!window.naver || !naver.maps || !naver.maps.Map) {
+    showNote("지도를 불러오지 못했습니다.");
+    return;
+  }
+  const options = {
+    zoom: 16,
+    center: new naver.maps.LatLng(37.263, 127.049),
+    scaleControl: false,
+    mapDataControl: false,
+    mapTypeControl: false,
+    logoControl: true,
+    zoomControl: false,
+  };
+  const styleApi = naver.maps.NaverStyleMapTypeOptions;
+  if (styleApi && typeof styleApi.getNormalMap === "function") {
+    try {
+      const typeId = (naver.maps.MapTypeId && naver.maps.MapTypeId.NORMAL) || "normal";
+      options.mapTypes = new naver.maps.MapTypeRegistry({
+        [typeId]: styleApi.getNormalMap({ overlayType: "bg.ol" }),
+      });
+      options.mapTypeId = typeId;
+    } catch (err) {
+      // Keep the default base map if the style helper is unavailable.
+    }
+  }
+  const map = new naver.maps.Map(mapEl, options);
+  const bounds = new naver.maps.LatLngBounds(
+    new naver.maps.LatLng(SW[0], SW[1]),
+    new naver.maps.LatLng(NE[0], NE[1]),
+  );
+  try {
+    map.fitBounds(bounds, { top: 24, right: 56, bottom: 24, left: 24 });
+  } catch (err) {
+    map.fitBounds(bounds);
+  }
+  const zoomIn = $("plan-zoom-in");
+  const zoomOut = $("plan-zoom-out");
+  if (zoomIn) zoomIn.addEventListener("click", () => map.setZoom(map.getZoom() + 1));
+  if (zoomOut) zoomOut.addEventListener("click", () => map.setZoom(map.getZoom() - 1));
+  window.__planMap = map;
+}
+
 async function boot() {
+  if (isPlanView()) {
+    await bootPlan();
+    return;
+  }
   bind();
   try {
     state.payload = await loadPayload();
