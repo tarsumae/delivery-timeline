@@ -1479,9 +1479,12 @@ async function bootPlan() {
     showNote("지도를 불러오지 못했습니다.");
     return;
   }
+  await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  const rect = mapEl.getBoundingClientRect();
   const options = {
     zoom: 16,
     center: new naver.maps.LatLng(37.263, 127.049),
+    size: new naver.maps.Size(Math.max(1, Math.round(rect.width)), Math.max(1, Math.round(rect.height))),
     scaleControl: false,
     mapDataControl: false,
     mapTypeControl: false,
@@ -1501,6 +1504,11 @@ async function bootPlan() {
     }
   }
   const map = new naver.maps.Map(mapEl, options);
+  if (typeof map.autoResize === "function") map.autoResize();
+  const size = mapEl.getBoundingClientRect();
+  if (size.width >= 2 && size.height >= 2 && typeof map.setSize === "function") {
+    map.setSize(new naver.maps.Size(Math.round(size.width), Math.round(size.height)));
+  }
   const bounds = new naver.maps.LatLngBounds(
     new naver.maps.LatLng(SW[0], SW[1]),
     new naver.maps.LatLng(NE[0], NE[1]),
