@@ -1077,7 +1077,7 @@ const mapCtl = {
 
   renderRoadOverlay() {
     this.clearRoadOverlay();
-    if (!state.showRoadOverlay) return;
+    if (!state.showRoadOverlay || isRoadMode()) return;
     if (this.backend !== "naver" || !this.map || !window.naver || !naver.maps.Polyline) return;
     const overlay = officialRoadOverlay(state.timeline);
     const zoom = typeof this.map.getZoom === "function" ? this.map.getZoom() : 16;

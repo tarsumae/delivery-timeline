@@ -975,8 +975,8 @@ html.plan-view #plan-page {
 
 /* ---- 도로명 기준으로 보기 ---- */
 .road-pane {
-  flex: 0 0 46dvh;
-  min-height: 180px;
+  flex: 0 0 40dvh;
+  min-height: 170px;
   overflow: auto;
   background: var(--paper);
   -webkit-overflow-scrolling: touch;
@@ -986,12 +986,12 @@ html.plan-view #plan-page {
 .road-chips {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 6px;
-  padding: 6px 10px 8px;
+  gap: 5px;
+  padding: 4px 10px 6px;
 }
 
 .road-chip {
-  min-height: 44px;
+  min-height: 42px;
   display: flex;
   align-items: center;
   gap: 8px;
