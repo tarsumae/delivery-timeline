@@ -93,16 +93,23 @@
           <p id="draw-toast" class="draw-toast" hidden></p>
         </div>
       </section>
-      <section class="road-pane" id="road-pane" aria-label="도로명 기준" hidden>
-        <p id="road-summary" class="summary"></p>
-        <div id="road-chips" class="road-chips"></div>
-        <div id="road-groups"></div>
-      </section>
-      <!-- 주소 목록은 잠시 숨김. 복구: 이 section의 hidden을 제거하고 js/app.js의 SHOW_ADDRESS_LIST를 true로 둔다. -->
-      <section class="list-pane" id="list-pane" aria-label="배송 목록" hidden>
-        <p id="summary" class="summary"></p>
-        <div id="list"></div>
-      </section>
+      <aside class="list-drawer" id="list-drawer" data-open="false">
+        <button class="drawer-handle" id="drawer-handle" type="button" aria-expanded="false" aria-controls="drawer-body">
+          <span class="drawer-handle-arrow" aria-hidden="true"></span>
+          <span id="drawer-handle-label">목록</span>
+        </button>
+        <div class="drawer-body" id="drawer-body">
+          <section class="road-pane" id="road-pane" aria-label="도로명 기준" hidden>
+            <p id="road-summary" class="summary"></p>
+            <div id="road-chips" class="road-chips"></div>
+            <div id="road-groups"></div>
+          </section>
+          <section class="list-pane" id="list-pane" aria-label="배송 목록">
+            <p id="summary" class="summary"></p>
+            <div id="list"></div>
+          </section>
+        </div>
+      </aside>
     </div>
   </div>
 

@@ -41,7 +41,7 @@ import {
 
 const STORAGE_KEY = "delivery-timeline.v1.password";
 // 주소 목록은 잠시 숨김. 복구하려면 true로 바꾸고 index.html #list-pane의 hidden을 뺀다.
-const SHOW_ADDRESS_LIST = false;
+const SHOW_ADDRESS_LIST = true;
 const STOP_ZOOM = 17;
 
 const state = {
@@ -371,6 +371,9 @@ function syncViewSwitch() {
   $("vs-timeline").setAttribute("aria-pressed", road ? "false" : "true");
   $("vs-road").setAttribute("aria-pressed", road ? "true" : "false");
   roadPane.hidden = !road;
+  if (SHOW_ADDRESS_LIST && listPane) listPane.hidden = road;
+  const label = $("drawer-handle-label");
+  if (label) label.textContent = road ? "도로명 목록" : "주소 목록";
   document.documentElement.classList.toggle("road-mode", road);
 }
 
@@ -1580,6 +1583,63 @@ async function unlock(password, remember) {
   mapCtl.sync(state.view, { fit: true });
 }
 
+// 목록 서랍: PC는 마우스를 올리면 열리고 떼면 닫힌다. 터치 기기는 손잡이를 탭해 여닫는다.
+const drawer = {
+  el: $("list-drawer"),
+  handle: $("drawer-handle"),
+  hoverOpen: false,
+  tapOpen: false,
+  closeTimer: 0,
+};
+
+function hoverCapable() {
+  try {
+    return window.matchMedia("(hover: hover) and (pointer: fine)").matches;
+  } catch (err) {
+    return false;
+  }
+}
+
+function syncDrawer() {
+  const open = drawer.hoverOpen || drawer.tapOpen;
+  drawer.el.dataset.open = open ? "true" : "false";
+  drawer.handle.setAttribute("aria-expanded", open ? "true" : "false");
+}
+
+function bindDrawer() {
+  if (!drawer.el || !drawer.handle) return;
+  drawer.el.addEventListener("pointerenter", (event) => {
+    if (event.pointerType !== "mouse" || !hoverCapable()) return;
+    clearTimeout(drawer.closeTimer);
+    drawer.hoverOpen = true;
+    syncDrawer();
+  });
+  drawer.el.addEventListener("pointerleave", (event) => {
+    if (event.pointerType !== "mouse" || !hoverCapable()) return;
+    clearTimeout(drawer.closeTimer);
+    drawer.closeTimer = setTimeout(() => {
+      drawer.hoverOpen = false;
+      syncDrawer();
+    }, 250);
+  });
+  drawer.handle.addEventListener("click", (event) => {
+    // 마우스 클릭은 이미 올려 둔 상태라 토글하면 오히려 닫힌다. 키보드(detail 0)와 터치만 토글.
+    if (event.detail > 0 && hoverCapable()) return;
+    drawer.tapOpen = !(drawer.hoverOpen || drawer.tapOpen);
+    if (!drawer.tapOpen) drawer.hoverOpen = false;
+    syncDrawer();
+  });
+  drawer.el.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && (drawer.hoverOpen || drawer.tapOpen)) {
+      drawer.hoverOpen = false;
+      drawer.tapOpen = false;
+      syncDrawer();
+      drawer.handle.focus();
+    }
+  });
+  syncDrawer();
+}
+
 function lock() {
   state.timeline = null;
   state.view = null;
@@ -1621,6 +1681,7 @@ function bind() {
   $("lock-btn").addEventListener("click", lock);
   $("vs-timeline").addEventListener("click", () => setViewMode("timeline"));
   $("vs-road").addEventListener("click", () => setViewMode("road"));
+  bindDrawer();
   $("filters-btn").addEventListener("click", toggleFilters);
   $("toggle-night").addEventListener("click", () => {
     state.night = !state.night;

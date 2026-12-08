@@ -1069,3 +1069,95 @@ html.plan-view #plan-page {
 @media (max-height: 420px) {
   .road-pane { flex: 1 1 0; min-height: 0; }
 }
+
+/* ---- 목록 서랍 (마우스 올리면 열림, 터치는 손잡이 탭) : 지도는 전체 화면 ---- */
+.workspace { position: relative; }
+
+.view-switch { padding: 4px 6px; }
+.view-switch .vs-btn { min-height: 38px; font-size: 14px; }
+
+.list-drawer {
+  position: absolute;
+  z-index: 30;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  align-items: stretch;
+  pointer-events: none;
+}
+
+.drawer-handle {
+  pointer-events: auto;
+  align-self: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 40px;
+  min-height: 132px;
+  margin-right: 0;
+  padding: 10px 4px;
+  background: #231F1B;
+  color: #fff;
+  border: 0;
+  border-radius: 14px 0 0 14px;
+  box-shadow: -4px 4px 14px rgba(0, 0, 0, 0.25);
+  font-size: 13px;
+  font-weight: 700;
+  writing-mode: vertical-rl;
+  text-orientation: upright;
+  letter-spacing: 0.08em;
+}
+
+.drawer-handle-arrow {
+  width: 0;
+  height: 0;
+  border: 6px solid transparent;
+  border-right-color: #fff;
+  border-left-width: 0;
+  writing-mode: horizontal-tb;
+}
+
+.list-drawer[data-open="true"] .drawer-handle-arrow {
+  border-right-color: transparent;
+  border-left: 6px solid #fff;
+  border-right-width: 0;
+}
+
+.drawer-body {
+  pointer-events: auto;
+  width: min(92vw, 360px);
+  background: var(--paper);
+  border-left: 1px solid var(--line);
+  box-shadow: -8px 0 24px rgba(0, 0, 0, 0.18);
+  overflow: hidden;
+  margin-right: calc(-1 * min(92vw, 360px));
+  transition: margin-right 180ms ease;
+}
+
+.list-drawer[data-open="true"] .drawer-body { margin-right: 0; }
+
+.drawer-body .road-pane,
+.drawer-body .list-pane {
+  width: 100%;
+  height: 100%;
+  flex: none;
+  min-width: 0;
+  max-width: none;
+  min-height: 0;
+  overflow: auto;
+  border-left: 0;
+  -webkit-overflow-scrolling: touch;
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+@media (min-width: 680px) {
+  .drawer-body { width: 380px; margin-right: -380px; }
+  .view-switch { padding: 4px 12px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .drawer-body { transition: none; }
+}
