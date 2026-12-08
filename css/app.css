@@ -1223,10 +1223,9 @@ html.plan-view #plan-page {
   .drawer-body .road-count { font-size: 12px; }
 }
 
-/* 접힌 화면: 손잡이는 서랍 위에 겹쳐 두어 서랍 전체가 화면 절반을 넘지 않게 한다. */
+/* 접힌 화면: 닫힌 손잡이는 오른쪽 가장자리, 열린 서랍에서는 서랍 아래쪽 가장자리에 눕혀
+   목록 글자를 가리지 않고 서랍 전체가 화면 절반을 넘지 않게 한다. */
 @media (max-width: 600px) {
-  .list-drawer { align-items: flex-start; }
-
   .drawer-handle {
     position: absolute;
     right: 0;
@@ -1236,10 +1235,24 @@ html.plan-view #plan-page {
     width: 28px;
     min-height: 104px;
     border-radius: 12px 0 0 12px;
-    transition: right 180ms ease;
   }
 
   .list-drawer[data-open="true"] .drawer-handle {
-    right: 50vw;
+    top: auto;
+    bottom: max(10px, env(safe-area-inset-bottom));
+    right: 0;
+    transform: none;
+    flex-direction: row;
+    width: auto;
+    min-height: 0;
+    height: 40px;
+    padding: 0 14px;
+    writing-mode: horizontal-tb;
+    border-radius: 12px 0 0 12px;
+  }
+
+  .list-drawer[data-open="true"] .drawer-body .road-pane,
+  .list-drawer[data-open="true"] .drawer-body .list-pane {
+    padding-bottom: calc(60px + env(safe-area-inset-bottom));
   }
 }
