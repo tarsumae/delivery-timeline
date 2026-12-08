@@ -198,21 +198,13 @@ html.booting #sample-hint { display: none !important; }
 }
 
 #filters-btn,
-#lock-btn,
-#plan-link {
+#lock-btn {
   min-height: 44px;
   padding: 0 14px;
   background: transparent;
   color: #fff;
   border: 1px solid rgba(255, 255, 255, 0.45);
   border-radius: 999px;
-}
-
-#plan-link {
-  display: inline-flex;
-  align-items: center;
-  text-decoration: none;
-  font-weight: 700;
 }
 
 #filters-btn {
@@ -437,6 +429,7 @@ button.dot-btn::after {
 
 button.dot-btn[data-kind="주간"] { --c: var(--day); }
 button.dot-btn[data-kind="야간"] { --c: var(--night); }
+button.dot-btn[data-kind="both"]::after { background: linear-gradient(90deg, var(--night) 50%, var(--day) 50%); }
 
 button.dot-btn.is-selected::after {
   width: 24px;
@@ -891,24 +884,6 @@ html.plan-view #plan-page {
   height: 100%;
 }
 
-.plan-back {
-  position: absolute;
-  top: calc(8px + env(safe-area-inset-top));
-  left: calc(8px + env(safe-area-inset-left));
-  z-index: 2;
-  min-height: 44px;
-  padding: 0 14px;
-  display: inline-flex;
-  align-items: center;
-  background: #231F1B;
-  color: #fff;
-  text-decoration: none;
-  font-size: 15px;
-  font-weight: 700;
-  border-radius: 999px;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.28);
-}
-
 .plan-zoom {
   position: absolute;
   right: calc(8px + env(safe-area-inset-right));
@@ -949,3 +924,148 @@ html.plan-view #plan-page {
 }
 
 .plan-note[hidden] { display: none !important; }
+
+/* ---- 보기 전환 (타임라인 / 도로명 기준 / 평면도) ---- */
+.view-switch {
+  flex: none;
+  display: flex;
+  gap: 4px;
+  padding: 6px;
+  background: var(--dark);
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.vs-btn {
+  flex: 1 1 auto;
+  min-height: 44px;
+  padding: 0 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  text-decoration: none;
+  white-space: nowrap;
+  font-size: 14px;
+  font-weight: 700;
+  color: #E7E1D6;
+  background: transparent;
+  border: 1.5px solid rgba(255, 255, 255, 0.35);
+  border-radius: 999px;
+}
+
+.vs-btn[aria-pressed="true"],
+.vs-btn[aria-current="page"] {
+  background: #FFFCF8;
+  color: #1C1917;
+  border-color: #FFFCF8;
+}
+
+.plan-switch {
+  position: absolute;
+  z-index: 2;
+  top: calc(8px + env(safe-area-inset-top));
+  left: calc(8px + env(safe-area-inset-left));
+  right: calc(8px + env(safe-area-inset-right));
+  width: auto;
+  max-width: 460px;
+  border: 0;
+  border-radius: 999px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.28);
+}
+
+/* ---- 도로명 기준으로 보기 ---- */
+.road-pane {
+  flex: 0 0 46dvh;
+  min-height: 180px;
+  overflow: auto;
+  background: var(--paper);
+  -webkit-overflow-scrolling: touch;
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+.road-chips {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  padding: 6px 10px 8px;
+}
+
+.road-chip {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 10px;
+  background: #fff;
+  border: 1.5px solid #D9D1C6;
+  border-radius: 12px;
+  font-weight: 700;
+  font-size: 15px;
+  text-align: left;
+}
+
+.road-chip[aria-pressed="true"] {
+  background: #EDE9FE;
+  border-color: #7C3AED;
+  color: #4C1D95;
+}
+
+.road-chip-all { grid-column: 1 / -1; justify-content: center; }
+
+.road-no {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: #E7E1D6;
+  color: #44403C;
+  font-size: 12px;
+}
+
+.road-chip[aria-pressed="true"] .road-no { background: #7C3AED; color: #fff; }
+.road-name { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.road-count { flex: none; color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+
+.road-h { background: var(--paper); }
+
+.road-stop {
+  min-height: 52px;
+  align-items: center;
+}
+
+.road-stop .road { font-size: 15px; }
+
+.road-dot {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  margin-top: 0;
+  border-radius: 50%;
+  background: var(--night);
+}
+
+.road-stop[data-kind="주간"] .road-dot { background: var(--day); }
+.road-stop[data-kind="both"] .road-dot { background: linear-gradient(90deg, var(--night) 50%, var(--day) 50%); }
+.road-stop.is-selected { background: #F5F3FF; }
+
+@media (min-width: 680px) {
+  .road-pane {
+    flex: 0 0 42%;
+    width: 42%;
+    min-width: 280px;
+    max-width: 420px;
+    min-height: 0;
+    border-left: 1px solid var(--line);
+  }
+
+  .road-chips { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .view-switch { justify-content: flex-start; }
+  .view-switch .vs-btn { flex: 0 0 auto; padding: 0 18px; }
+  .plan-switch { right: auto; }
+}
+
+@media (max-height: 420px) {
+  .road-pane { flex: 1 1 0; min-height: 0; }
+}

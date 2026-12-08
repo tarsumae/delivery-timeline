@@ -32,6 +32,11 @@ import {
   clusterBranchCandidates,
   offsetLatLon,
   mercatorXY,
+  BASE_ROAD_ORDER,
+  BASE_ROAD_LINES,
+  groupStopsByBaseRoad,
+  roadViewStops,
+  roadListLabel,
 } from "./timeline.js";
 
 const STORAGE_KEY = "delivery-timeline.v1.password";
@@ -50,6 +55,8 @@ const state = {
   showPath: false,
   showRoadOverlay: true,
   selectedId: null,
+  viewMode: "timeline",
+  roadSel: null,
 };
 
 const $ = (id) => document.getElementById(id);
@@ -66,6 +73,7 @@ const listEl = $("list");
 const summaryEl = $("summary");
 const listPane = $("list-pane");
 const mapPane = $("map-pane");
+const roadPane = $("road-pane");
 const mapEl = $("map");
 const schemaEl = $("schema");
 const mapNote = $("map-note");
@@ -132,6 +140,9 @@ function buttonById(root, id) {
 
 function markSelected() {
   const id = state.selectedId;
+  for (const button of roadPane.querySelectorAll(".stop-row")) {
+    button.classList.toggle("is-selected", button.dataset.id === id);
+  }
   for (const button of listEl.querySelectorAll(".stop-row")) {
     const on = button.dataset.id === id;
     button.classList.toggle("is-selected", on);
@@ -250,7 +261,7 @@ function renderList(view) {
   listEl.replaceChildren();
   if (view.mode === "day") {
     if (!view.groups.length) {
-      listEl.append(emptyNote("표시할 배달이 없습니다."));
+      listEl.append(emptyNote("표시할 배송이 없습니다."));
       return;
     }
     const rowById = new Map(view.rows.map((row) => [row.id, row]));
@@ -272,7 +283,7 @@ function renderList(view) {
     return;
   }
   if (!view.rows.length) {
-    listEl.append(emptyNote("표시할 배달이 없습니다."));
+    listEl.append(emptyNote("표시할 배송이 없습니다."));
     return;
   }
   for (const row of view.rows) listEl.append(stopButton(row));
@@ -329,6 +340,7 @@ function render({ fit = false, scrollList = false } = {}) {
   syncToggles();
   syncFiltersButton();
   renderList(state.view);
+  renderRoadPane(state.view);
   if (SHOW_ADDRESS_LIST && scrollList && listPane) listPane.scrollTop = 0;
   if (state.selectedId && !findStop(state.selectedId)) {
     state.selectedId = null;
@@ -338,8 +350,139 @@ function render({ fit = false, scrollList = false } = {}) {
   mapCtl.sync(state.view, { fit });
 }
 
+function isRoadMode() {
+  return state.viewMode === "road";
+}
+
+// 도로명 기준 보기: 같은 주소는 한 곳으로 합치고, 도로를 골랐으면 그 도로의 배송지만 보인다.
+function roadModeStops(view) {
+  const stops = roadViewStops((view && view.stops) || []);
+  if (!state.roadSel) return stops;
+  return stops.filter((stop) => stop.baseRoad === state.roadSel);
+}
+
 function stopsForMap(view) {
+  if (isRoadMode()) return roadModeStops(view);
   return mapStopsForZone((view && view.stops) || [], state.timeline);
+}
+
+function syncViewSwitch() {
+  const road = isRoadMode();
+  $("vs-timeline").setAttribute("aria-pressed", road ? "false" : "true");
+  $("vs-road").setAttribute("aria-pressed", road ? "true" : "false");
+  roadPane.hidden = !road;
+  document.documentElement.classList.toggle("road-mode", road);
+}
+
+function setViewMode(mode) {
+  if (!state.timeline) return;
+  const next = mode === "road" ? "road" : "timeline";
+  if (state.viewMode === next) return;
+  state.viewMode = next;
+  state.roadSel = null;
+  state.selectedId = null;
+  try {
+    history.replaceState(null, "", next === "road" ? "?road" : location.pathname);
+  } catch (err) {
+    // The address bar is cosmetic.
+  }
+  syncViewSwitch();
+  refreshMapSize();
+  render({ fit: true });
+}
+
+function selectRoad(name) {
+  state.roadSel = name && state.roadSel !== name ? name : null;
+  state.selectedId = null;
+  mapCtl.closeInfo();
+  render({ fit: false });
+  mapCtl.fitRoad(state.roadSel);
+}
+
+function renderRoadPane(view) {
+  if (!isRoadMode()) return;
+  const groups = groupStopsByBaseRoad((view && view.stops) || []);
+  const total = groups.reduce((sum, group) => sum + group.stops.length, 0);
+  $("road-summary").textContent = state.roadSel
+    ? `${state.roadSel} · ${groups.find((group) => group.road === state.roadSel).stops.length}곳 (같은 주소는 한 곳)`
+    : `도로명 기준 · ${BASE_ROAD_ORDER.length}개 도로 · ${total}곳 (같은 주소는 한 곳)`;
+  const chips = $("road-chips");
+  chips.replaceChildren();
+  const all = document.createElement("button");
+  all.type = "button";
+  all.className = "road-chip road-chip-all";
+  all.setAttribute("aria-pressed", state.roadSel ? "false" : "true");
+  all.textContent = `전체 ${total}`;
+  all.addEventListener("click", () => selectRoad(null));
+  chips.append(all);
+  groups.forEach((group, index) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "road-chip";
+    button.dataset.road = group.road;
+    button.setAttribute("aria-pressed", state.roadSel === group.road ? "true" : "false");
+    const no = document.createElement("span");
+    no.className = "road-no";
+    no.textContent = String(index + 1);
+    const name = document.createElement("span");
+    name.className = "road-name";
+    name.textContent = group.road;
+    const count = document.createElement("span");
+    count.className = "road-count";
+    count.textContent = String(group.stops.length);
+    button.append(no, name, count);
+    button.addEventListener("click", () => selectRoad(group.road));
+    chips.append(button);
+  });
+  const host = $("road-groups");
+  host.replaceChildren();
+  for (const group of groups) {
+    if (state.roadSel && group.road !== state.roadSel) continue;
+    const heading = document.createElement("h2");
+    heading.className = "group-h road-h";
+    const label = document.createElement("span");
+    label.textContent = group.road;
+    const count = document.createElement("span");
+    count.className = "count";
+    count.textContent = `${group.stops.length}곳`;
+    heading.append(label, count);
+    host.append(heading);
+    if (!group.stops.length) {
+      host.append(emptyNote("이 도로에 배송지가 없습니다."));
+      continue;
+    }
+    for (const stop of group.stops) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "stop-row road-stop";
+      button.dataset.id = stop.id;
+      button.dataset.kind = stop.kind;
+      const dot = document.createElement("span");
+      dot.className = "road-dot";
+      const body = document.createElement("span");
+      body.className = "body";
+      const line = document.createElement("span");
+      line.className = "addr";
+      const road = document.createElement("span");
+      road.className = "road";
+      road.textContent = roadListLabel(stop.road) || stripJibun(stop);
+      line.append(road);
+      body.append(line);
+      if (stop.jibun) {
+        const jibun = document.createElement("span");
+        jibun.className = "jibun";
+        jibun.textContent = roadListLabel(stop.jibun);
+        line.append(jibun);
+      }
+      button.append(dot, body);
+      button.addEventListener("click", () => selectStop(stop.id, { zoom: true }));
+      host.append(button);
+    }
+  }
+}
+
+function stripJibun(stop) {
+  return roadListLabel(stop.jibun);
 }
 
 const savedDraw = loadDrawnPolygons();
@@ -774,7 +917,8 @@ const mapCtl = {
   signature(view) {
     const ids = view.stops.map((stop) => stop.id).join(",");
     const paths = state.showPath ? view.paths.map((path) => `${path.kind}:${path.path.length}`).join(",") : "";
-    return `${ids}#${paths}`;
+    const road = isRoadMode() ? `#road:${state.roadSel || ""}:${ids.length}` : "";
+    return `${ids}#${paths}${road}`;
   },
 
   sync(view, { fit }) {
@@ -793,8 +937,8 @@ const mapCtl = {
     this.highlight();
     if (this.backend === "naver") {
       this.renderOfficial();
-    this.renderRoadOverlay();
       this.renderRoadOverlay();
+      this.renderRoadFocus();
     }
     if (redrew && state.selectedId) {
       const stop = view.stops.find((item) => item.id === state.selectedId);
@@ -814,6 +958,70 @@ const mapCtl = {
     this.lines = [];
     this.clearOfficial();
     this.clearRoadOverlay();
+    this.clearRoadFocus();
+  },
+
+  clearRoadFocus() {
+    for (const shape of this.roadFocus || []) shape.setMap(null);
+    this.roadFocus = [];
+  },
+
+  // 도로명 기준 보기: 기준 도로 선형을 옅게 깔고, 고른 도로는 굵게 강조한다.
+  renderRoadFocus() {
+    this.clearRoadFocus();
+    if (!isRoadMode() || this.backend !== "naver" || !this.map || !naver.maps.Polyline) return;
+    const sel = state.roadSel;
+    for (const name of BASE_ROAD_ORDER) {
+      if (sel && name === sel) continue;
+      for (const piece of BASE_ROAD_LINES[name]) {
+        this.roadFocus.push(new naver.maps.Polyline({
+          map: this.map,
+          path: toLatLngs(piece),
+          strokeColor: "#7C3AED",
+          strokeOpacity: sel ? 0.22 : 0.5,
+          strokeWeight: 5,
+          strokeLineCap: "round",
+          strokeLineJoin: "round",
+          clickable: false,
+          zIndex: 2,
+        }));
+      }
+    }
+    if (!sel) return;
+    for (const piece of BASE_ROAD_LINES[sel]) {
+      const path = toLatLngs(piece);
+      this.roadFocus.push(new naver.maps.Polyline({
+        map: this.map, path, strokeColor: "#FFFFFF", strokeOpacity: 0.9, strokeWeight: 12,
+        strokeLineCap: "round", strokeLineJoin: "round", clickable: false, zIndex: 3,
+      }));
+      this.roadFocus.push(new naver.maps.Polyline({
+        map: this.map, path, strokeColor: "#7C3AED", strokeOpacity: 0.95, strokeWeight: 7,
+        strokeLineCap: "round", strokeLineJoin: "round", clickable: false, zIndex: 4,
+      }));
+    }
+  },
+
+  // 고른 도로(선형 + 그 도로의 배송지)가 모두 보이게 맞춘다. 도로를 비우면 전체로 돌아간다.
+  fitRoad(name) {
+    if (this.backend !== "naver" || !this.map) return;
+    if (!name) {
+      if (state.view) this.fit(state.view);
+      return;
+    }
+    const points = [];
+    for (const piece of BASE_ROAD_LINES[name] || []) {
+      for (const [lat, lon] of piece) points.push([lat, lon]);
+    }
+    for (const stop of this.mapStops || []) points.push([Number(stop.lat), Number(stop.lon)]);
+    if (!points.length) return;
+    const first = new naver.maps.LatLng(points[0][0], points[0][1]);
+    const bounds = new naver.maps.LatLngBounds(first, first);
+    for (const [lat, lon] of points.slice(1)) bounds.extend(new naver.maps.LatLng(lat, lon));
+    try {
+      this.map.fitBounds(bounds, { top: 56, right: 60, bottom: 40, left: 40 });
+    } catch (err) {
+      this.map.fitBounds(bounds, 48);
+    }
   },
 
   clearOfficial() {
@@ -826,7 +1034,7 @@ const mapCtl = {
   renderOfficial() {
     this.clearOfficial();
     if (this.backend !== "naver" || !this.map || !window.naver || !naver.maps.Polygon) return;
-    if (state.day === false) return;
+    if (state.day === false || isRoadMode()) return;
     const zones = officialDayZones(state.timeline);
     for (const zone of zones) {
       this.officialShapes.push(new naver.maps.Polygon({
@@ -1059,6 +1267,7 @@ const mapCtl = {
     if (draw.mode) setMarkersClickable(false);
     this.renderOfficial();
     this.renderRoadOverlay();
+    this.renderRoadFocus();
     this.renderDrawn();
   },
 
@@ -1356,6 +1565,9 @@ async function unlock(password, remember) {
   state.showPath = false;
   state.showRoadOverlay = true;
   state.selectedId = null;
+  state.viewMode = wantsRoadView() ? "road" : "timeline";
+  state.roadSel = null;
+  syncViewSwitch();
   writeSaved(remember ? password : "");
   passwordInput.value = "";
   showError("");
@@ -1380,6 +1592,7 @@ function lock() {
   listEl.replaceChildren();
   summaryEl.textContent = "";
   datesEl.replaceChildren();
+  roadPane.hidden = true;
   mapCtl.reset();
   app.hidden = true;
   lockScreen.hidden = false;
@@ -1406,6 +1619,8 @@ function bind() {
     }
   });
   $("lock-btn").addEventListener("click", lock);
+  $("vs-timeline").addEventListener("click", () => setViewMode("timeline"));
+  $("vs-road").addEventListener("click", () => setViewMode("road"));
   $("filters-btn").addEventListener("click", toggleFilters);
   $("toggle-night").addEventListener("click", () => {
     state.night = !state.night;
@@ -1440,6 +1655,14 @@ function bind() {
     }
   });
   syncDrawUi();
+}
+
+function wantsRoadView() {
+  try {
+    return location.hash === "#road" || /(?:^|[?&])road(?:&|=|$)/.test(location.search);
+  } catch (err) {
+    return false;
+  }
 }
 
 function isPlanView() {

@@ -6,7 +6,7 @@
   <meta name="robots" content="noindex">
   <meta name="theme-color" content="#231F1B">
   <meta name="color-scheme" content="light">
-  <title>배달 타임라인</title>
+  <title>배송 타임라인</title>
   <link rel="stylesheet" href="css/app.css">
   <script>
     try {
@@ -26,8 +26,8 @@
   <section id="lock-screen" class="lock">
     <div class="lock-card">
       <p class="eyebrow">잠김</p>
-      <h1>배달 타임라인</h1>
-      <p class="lede">비밀번호로 배달 기록을 엽니다. 복호화는 이 기기에서만 합니다.</p>
+      <h1>배송 타임라인</h1>
+      <p class="lede">비밀번호로 배송 기록을 엽니다. 복호화는 이 기기에서만 합니다.</p>
       <p id="boot-msg" class="boot">기록을 여는 중…</p>
       <form id="lock-form">
         <label class="field" for="password">비밀번호</label>
@@ -44,15 +44,19 @@
 
   <div id="app" class="app" hidden>
     <header class="top">
-      <h1>배달 타임라인</h1>
+      <h1>배송 타임라인</h1>
       <div class="top-actions">
         <button id="filters-btn" type="button" aria-expanded="false" aria-controls="controls">
           <span id="filters-label"></span>
         </button>
-        <a id="plan-link" href="?plan">평면도</a>
         <button id="lock-btn" type="button">잠금</button>
       </div>
     </header>
+    <nav class="view-switch" id="view-switch" aria-label="보기 전환">
+      <button id="vs-timeline" type="button" class="vs-btn" aria-pressed="true">타임라인</button>
+      <button id="vs-road" type="button" class="vs-btn" aria-pressed="false">도로명 기준으로 보기</button>
+      <a id="vs-plan" class="vs-btn" href="?plan">평면도</a>
+    </nav>
     <div id="controls" class="controls" hidden>
       <div id="dates" class="dates" role="tablist" aria-label="날짜"></div>
       <div class="toggles">
@@ -89,8 +93,13 @@
           <p id="draw-toast" class="draw-toast" hidden></p>
         </div>
       </section>
+      <section class="road-pane" id="road-pane" aria-label="도로명 기준" hidden>
+        <p id="road-summary" class="summary"></p>
+        <div id="road-chips" class="road-chips"></div>
+        <div id="road-groups"></div>
+      </section>
       <!-- 주소 목록은 잠시 숨김. 복구: 이 section의 hidden을 제거하고 js/app.js의 SHOW_ADDRESS_LIST를 true로 둔다. -->
-      <section class="list-pane" id="list-pane" aria-label="배달 목록" hidden>
+      <section class="list-pane" id="list-pane" aria-label="배송 목록" hidden>
         <p id="summary" class="summary"></p>
         <div id="list"></div>
       </section>
@@ -98,7 +107,11 @@
   </div>
 
   <div id="plan-page" hidden>
-    <a class="plan-back" href="./">← 지도</a>
+    <nav class="view-switch plan-switch" aria-label="보기 전환">
+      <a class="vs-btn" href="./">타임라인</a>
+      <a class="vs-btn" href="./?road">도로명 기준으로 보기</a>
+      <span class="vs-btn" aria-current="page">평면도</span>
+    </nav>
     <div id="plan-map"></div>
     <div class="plan-zoom">
       <button type="button" id="plan-zoom-in" aria-label="확대">+</button>
