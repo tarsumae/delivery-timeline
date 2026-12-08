@@ -245,7 +245,7 @@ function toggleFilters() {
 
 function summaryText(view) {
   if (view.mode === "all") {
-    return `전체 기간 · ${view.rows.length}곳 · 방문 ${view.stops.length}회`;
+    return `전체 기간 · ${view.rows.length}곳`;
   }
   return `${formatKoreanDate(state.date)} · ${view.stops.length}곳`;
 }
@@ -302,9 +302,6 @@ function stopButton(row) {
   button.className = "stop-row";
   button.dataset.id = row.id;
   button.dataset.kind = row.kind;
-  const time = document.createElement("span");
-  time.className = "time";
-  time.textContent = row.timeText;
   const body = document.createElement("span");
   body.className = "body";
   const line = document.createElement("span");
@@ -320,14 +317,8 @@ function stopButton(row) {
     line.append(secondary);
   }
   body.append(line);
-  if (row.name || row.meta) {
-    const extra = document.createElement("span");
-    extra.className = "name";
-    extra.textContent = [row.name, row.meta].filter(Boolean).join(" · ");
-    body.append(extra);
-  }
-  button.append(time, body);
-  const label = [row.timeText, row.primary, row.secondary, row.name].filter(Boolean).join(", ");
+  button.append(body);
+  const label = [row.primary, row.secondary].filter(Boolean).join(", ");
   button.setAttribute("aria-label", label);
   button.addEventListener("click", () => selectStop(row.id, { zoom: true }));
   return button;
