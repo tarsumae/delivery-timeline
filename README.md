@@ -64,6 +64,16 @@ TIMELINE_PASSWORD=sample python3 tools/encrypt.py test/fixtures/sample.plain.jso
 
 Galaxy Z Fold5 커버(가로 344px)는 지도 아래 목록, 안쪽 화면(가로 690px)은 지도와 목록을 나란히 둡니다.
 
+## 행정동 배송권역
+
+합친 배송권역의 행정동 경계는 별도 페이지에서 봅니다.
+
+- 주소: https://tarsumae.github.io/delivery-timeline/dong.html
+- 네이버 Dynamic Map 위에 행정동 11개를 벡터 폴리곤으로 올립니다. 매탄1동·매탄2동·매탄3동·매탄4동·원천동·영통1동·영통2동·영통3동·광교1동(이의동)·우만2동·인계동입니다. 망포1동·망포2동은 칠하지 않습니다.
+- 경계 데이터는 `data/hjd_11.geojson` 입니다. 좌표는 GeoJSON `[경도, 위도]` 이고, 지도에는 `[위도, 경도]`로 바꿉니다.
+- 주간·야간 구분, 동선, 정차 번호, 배송지 주소는 이 페이지에 없습니다.
+- 타임라인·도로명·평면도 화면과는 따로 열립니다.
+
 ## 평문 형식
 
 ```json
