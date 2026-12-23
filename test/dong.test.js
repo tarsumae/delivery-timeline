@@ -5,12 +5,20 @@ import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 import {
   DISTRICT_ORDER,
+  DONG_DRAWN_POLYGONS_KEY,
   collectBounds,
   districtsFromGeoJSON,
+  loadDongDrawnPolygons,
   lonLatToLatLng,
   ringsFromGeometry,
+  saveDongDrawnPolygons,
   shortDongName,
 } from "../js/dong.js";
+import {
+  DRAWN_POLYGONS_KEY,
+  loadDrawnPolygons,
+  saveDrawnPolygons,
+} from "../js/timeline.js";
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -39,10 +47,82 @@ test("dong page uses the Naver dynamic map and the existing public key path", as
   assert.match(html, /name="robots" content="noindex"/);
   assert.match(pages, /dong\.html/);
   assert.match(pages, /js\/dong\.js/);
+  assert.match(pages, /js\/timeline\.js/);
   assert.match(pages, /css\/dong\.css/);
   assert.match(pages, /data\/hjd_11\.geojson/);
   assert.doesNotMatch(index, /dong\.html/);
   assert.doesNotMatch(plan, /dong\.html/);
+});
+
+test("dong page has the same polygon drawing controls as the timeline map", async () => {
+  const html = await readFile(path.join(root, "dong.html"), "utf8");
+  const js = await readFile(path.join(root, "js/dong.js"), "utf8");
+  const css = await readFile(path.join(root, "css/dong.css"), "utf8");
+
+  assert.match(html, /id="draw-btn"/);
+  assert.match(html, />그리기</);
+  assert.match(html, /id="draw-undo"/);
+  assert.match(html, />되돌리기</);
+  assert.match(html, /id="draw-done"/);
+  assert.match(html, />완료</);
+  assert.match(html, /id="draw-delete"/);
+  assert.match(html, />지우기</);
+  assert.match(html, /id="draw-export"/);
+  assert.match(html, />내보내기</);
+  assert.match(html, /id="draw-name"/);
+  assert.match(js, /지도를 눌러 꼭짓점을 찍으세요/);
+  assert.match(js, /총면적/);
+  assert.match(js, /handleMapClick/);
+  assert.match(js, /undoDraftVertex/);
+  assert.match(js, /finishDraft/);
+  assert.match(js, /serializeDrawnPolygons/);
+  assert.match(js, /delivery-zones\.json/);
+  assert.match(js, /zIndex: draft \? 31/);
+  assert.match(css, /\.map-tools/);
+  assert.match(css, /\.zone-label/);
+  assert.match(css, /bottom: calc\(52px/);
+  assert.match(css, /bottom: calc\(56px/);
+  assert.match(css, /max-width: 156px/);
+  assert.doesNotMatch(html, /주간|야간|정차|고객 메모/);
+  assert.doesNotMatch(js, /saveDrawnPolygons\(|loadDrawnPolygons\(/);
+});
+
+test("dong drawings stay on their own key and leave timeline zones untouched", () => {
+  const storage = new Map();
+  const store = {
+    getItem: (key) => storage.get(key) ?? null,
+    setItem: (key, value) => storage.set(key, value),
+  };
+  const timelineRing = [
+    [37.27, 127.04],
+    [37.27, 127.06],
+    [37.28, 127.06],
+    [37.28, 127.04],
+  ];
+  const dongRing = [
+    [37.25, 127.05],
+    [37.25, 127.06],
+    [37.26, 127.055],
+  ];
+  assert.equal(saveDrawnPolygons([{ id: "t1", name: "타임라인", ring: timelineRing }], [], store), true);
+  const before = storage.get(DRAWN_POLYGONS_KEY);
+  assert.equal(
+    saveDongDrawnPolygons([{ id: "d1", name: "매탄", ring: dongRing }], [[37.25, 127.05]], store),
+    true
+  );
+  assert.equal(storage.get(DRAWN_POLYGONS_KEY), before);
+  assert.ok(storage.has(DONG_DRAWN_POLYGONS_KEY));
+  assert.notEqual(DONG_DRAWN_POLYGONS_KEY, DRAWN_POLYGONS_KEY);
+
+  const loadedDong = loadDongDrawnPolygons(store);
+  assert.equal(loadedDong.polygons.length, 1);
+  assert.equal(loadedDong.polygons[0].name, "매탄");
+  assert.equal(loadedDong.draft.length, 1);
+
+  const loadedTimeline = loadDrawnPolygons(store);
+  assert.equal(loadedTimeline.polygons.length, 1);
+  assert.equal(loadedTimeline.polygons[0].name, "타임라인");
+  assert.equal(loadedTimeline.polygons[0].id, "t1");
 });
 
 test("hjd_11.geojson has the 11 delivery districts and no Mangpo", async () => {

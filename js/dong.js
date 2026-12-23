@@ -1,6 +1,17 @@
 // Administrative-district overlay for the combined delivery territory.
 // GeoJSON rings are [lon, lat]. Naver LatLng is (lat, lon).
 
+import {
+  findDrawnPolygonAt,
+  formatAreaM2,
+  makeDrawnId,
+  openRing as openDrawnRing,
+  parseDrawnPolygons,
+  polygonAreaM2,
+  ringCentroid as drawnRingCentroid,
+  serializeDrawnPolygons,
+} from "./timeline.js";
+
 export const DISTRICT_ORDER = [
   "매탄1동",
   "매탄2동",
@@ -131,6 +142,30 @@ export function collectBounds(districts) {
   }
   if (!Number.isFinite(minLat)) return null;
   return { minLat, maxLat, minLon, maxLon };
+}
+
+// Separate from the timeline page so drawing here cannot overwrite saved zones.
+export const DONG_DRAWN_POLYGONS_KEY = "delivery-timeline.v1.dong-drawn-polygons";
+
+export function loadDongDrawnPolygons(storage) {
+  const store = storage === undefined ? (typeof localStorage === "undefined" ? null : localStorage) : storage;
+  if (!store || typeof store.getItem !== "function") return { polygons: [], draft: [] };
+  try {
+    return parseDrawnPolygons(store.getItem(DONG_DRAWN_POLYGONS_KEY) || "");
+  } catch (err) {
+    return { polygons: [], draft: [] };
+  }
+}
+
+export function saveDongDrawnPolygons(polygons, draft = [], storage) {
+  const store = storage === undefined ? (typeof localStorage === "undefined" ? null : localStorage) : storage;
+  if (!store || typeof store.setItem !== "function") return false;
+  try {
+    store.setItem(DONG_DRAWN_POLYGONS_KEY, serializeDrawnPolygons(polygons, draft));
+    return true;
+  } catch (err) {
+    return false;
+  }
 }
 
 export function districtsFromGeoJSON(geojson) {
@@ -265,6 +300,330 @@ function drawDistricts(map, districts) {
   return { shapes, labels };
 }
 
+function escapeHtml(value) {
+  return String(value).replace(/[&<>"']/g, (ch) => ({
+    "&": "&amp;",
+    "<": "&lt;",
+    ">": "&gt;",
+    '"': "&quot;",
+    "'": "&#39;",
+  })[ch]);
+}
+
+const ZONE_FILL = "#0F766E";
+
+const savedDraw = loadDongDrawnPolygons();
+const draw = {
+  mode: false,
+  draft: savedDraw.draft || [],
+  polygons: savedDraw.polygons || [],
+  selectedId: null,
+  toastTimer: 0,
+};
+
+const drawnCtl = {
+  map: null,
+  shapes: [],
+  vertices: [],
+  labels: [],
+  line: null,
+};
+
+let pickedDrawn = false;
+
+function persistDraw() {
+  saveDongDrawnPolygons(draw.polygons, draw.draft);
+}
+
+function eventLatLng(event) {
+  const point = event && (event.coord || event.latlng);
+  if (!point) return null;
+  const lat = typeof point.lat === "function" ? point.lat() : point.lat;
+  const lon = typeof point.lng === "function" ? point.lng() : point.lng;
+  if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
+  return { lat, lon };
+}
+
+function showDrawToast(message) {
+  const toast = document.getElementById("draw-toast");
+  if (!toast) return;
+  toast.textContent = message;
+  toast.hidden = false;
+  clearTimeout(draw.toastTimer);
+  draw.toastTimer = setTimeout(() => {
+    toast.hidden = true;
+  }, 2200);
+}
+
+function syncDrawUi() {
+  const panel = document.getElementById("draw-panel");
+  const areaEl = document.getElementById("draw-area");
+  const nameWrap = document.getElementById("draw-name-wrap");
+  const nameInput = document.getElementById("draw-name");
+  const undoBtn = document.getElementById("draw-undo");
+  const doneBtn = document.getElementById("draw-done");
+  const deleteBtn = document.getElementById("draw-delete");
+  const exportBtn = document.getElementById("draw-export");
+  const exportFab = document.getElementById("draw-export-fab");
+  const drawBtn = document.getElementById("draw-btn");
+  if (!panel || !drawBtn) return;
+  const selected = draw.polygons.find((item) => item.id === draw.selectedId) || null;
+  const ring = draw.mode ? draw.draft : (selected ? selected.ring : []);
+  const area = ring && ring.length >= 3 ? `총면적 ${formatAreaM2(polygonAreaM2(ring))}` : "";
+  panel.hidden = !(draw.mode || selected);
+  if (draw.mode) {
+    areaEl.textContent = area || "지도를 눌러 꼭짓점을 찍으세요";
+  } else {
+    areaEl.textContent = area;
+  }
+  undoBtn.hidden = !draw.mode;
+  doneBtn.hidden = !draw.mode;
+  doneBtn.disabled = !draw.mode || draw.draft.length < 3;
+  deleteBtn.hidden = !((selected && !draw.mode) || (draw.mode && draw.draft.length));
+  nameWrap.hidden = !(selected && !draw.mode);
+  if (selected && !draw.mode && document.activeElement !== nameInput) {
+    nameInput.value = selected.name || "";
+  }
+  exportBtn.hidden = draw.polygons.length === 0 || !selected || draw.mode;
+  exportFab.hidden = draw.polygons.length === 0 || !panel.hidden;
+  drawBtn.setAttribute("aria-pressed", draw.mode ? "true" : "false");
+}
+
+function setDrawMode(on) {
+  draw.mode = !!on;
+  if (draw.mode) draw.selectedId = null;
+  persistDraw();
+  renderDrawn();
+}
+
+function addDraftVertex(lat, lon) {
+  draw.draft.push([lat, lon]);
+  persistDraw();
+  renderDrawn();
+}
+
+function undoDraftVertex() {
+  if (!draw.draft.length) return;
+  draw.draft.pop();
+  persistDraw();
+  renderDrawn();
+}
+
+function finishDraft() {
+  if (draw.draft.length < 3) return;
+  const polygon = {
+    id: makeDrawnId(),
+    name: "",
+    ring: openDrawnRing(draw.draft),
+  };
+  draw.polygons.push(polygon);
+  draw.draft = [];
+  draw.mode = false;
+  draw.selectedId = polygon.id;
+  persistDraw();
+  renderDrawn();
+}
+
+function deleteSelectedDrawn() {
+  if (draw.mode) {
+    draw.draft = [];
+    persistDraw();
+    renderDrawn();
+    return;
+  }
+  if (!draw.selectedId) return;
+  draw.polygons = draw.polygons.filter((item) => item.id !== draw.selectedId);
+  draw.selectedId = null;
+  persistDraw();
+  renderDrawn();
+}
+
+function selectDrawn(id) {
+  if (draw.mode) return;
+  draw.selectedId = id || null;
+  renderDrawn();
+}
+
+function renameSelectedDrawn(name) {
+  const selected = draw.polygons.find((item) => item.id === draw.selectedId);
+  if (!selected) return;
+  selected.name = String(name || "").trim().slice(0, 40);
+  persistDraw();
+  renderDrawn();
+}
+
+async function exportDrawn() {
+  if (!draw.polygons.length) {
+    showDrawToast("내보낼 구역이 없습니다");
+    return;
+  }
+  const json = serializeDrawnPolygons(draw.polygons);
+  let copied = false;
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    try {
+      await navigator.clipboard.writeText(json);
+      copied = true;
+    } catch (err) {
+      copied = false;
+    }
+  }
+  const blob = new Blob([json], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = "delivery-zones.json";
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  showDrawToast(copied ? "구역 JSON을 복사하고 저장했습니다" : "구역 JSON 파일을 저장했습니다");
+}
+
+function handleMapClick(event) {
+  const point = eventLatLng(event);
+  if (draw.mode) {
+    if (point) addDraftVertex(point.lat, point.lon);
+    return;
+  }
+  if (pickedDrawn) return;
+  if (point) {
+    const hit = findDrawnPolygonAt(point.lat, point.lon, draw.polygons);
+    if (hit) {
+      selectDrawn(hit.id);
+      return;
+    }
+  }
+  selectDrawn(null);
+}
+
+function vertexIcon() {
+  return {
+    content: '<div class="zone-vertex"></div>',
+    size: new naver.maps.Size(16, 16),
+    anchor: new naver.maps.Point(8, 8),
+  };
+}
+
+function zoneLabelIcon(name) {
+  return {
+    content: `<div class="zone-label">${escapeHtml(name)}</div>`,
+    size: new naver.maps.Size(220, 36),
+    anchor: new naver.maps.Point(110, 18),
+  };
+}
+
+function toDrawnLatLngs(ring) {
+  return (ring || []).map(([lat, lon]) => new naver.maps.LatLng(lat, lon));
+}
+
+function polygonStyle(selected, draft) {
+  return {
+    fillColor: ZONE_FILL,
+    fillOpacity: draft ? 0.14 : selected ? 0.28 : 0.18,
+    strokeColor: selected ? "#115E59" : ZONE_FILL,
+    strokeWeight: selected ? 5 : 3,
+    strokeOpacity: 0.95,
+    zIndex: draft ? 31 : selected ? 32 : 30,
+  };
+}
+
+function clearDrawn() {
+  for (const shape of drawnCtl.shapes) shape.setMap(null);
+  for (const marker of drawnCtl.vertices) marker.setMap(null);
+  for (const marker of drawnCtl.labels) marker.setMap(null);
+  if (drawnCtl.line) drawnCtl.line.setMap(null);
+  drawnCtl.shapes = [];
+  drawnCtl.vertices = [];
+  drawnCtl.labels = [];
+  drawnCtl.line = null;
+}
+
+function renderDrawn() {
+  clearDrawn();
+  syncDrawUi();
+  if (!drawnCtl.map || !window.naver || !naver.maps.Polygon) return;
+  for (const polygon of draw.polygons) {
+    const selected = polygon.id === draw.selectedId && !draw.mode;
+    const shape = new naver.maps.Polygon({
+      map: drawnCtl.map,
+      paths: toDrawnLatLngs(polygon.ring),
+      clickable: !draw.mode,
+      ...polygonStyle(selected, false),
+    });
+    const id = polygon.id;
+    naver.maps.Event.addListener(shape, "click", () => {
+      pickedDrawn = true;
+      setTimeout(() => { pickedDrawn = false; }, 0);
+      selectDrawn(id);
+    });
+    drawnCtl.shapes.push(shape);
+    if (polygon.name) {
+      const center = drawnRingCentroid(polygon.ring);
+      if (center) {
+        drawnCtl.labels.push(new naver.maps.Marker({
+          map: drawnCtl.map,
+          position: new naver.maps.LatLng(center.lat, center.lon),
+          clickable: false,
+          zIndex: 35,
+          icon: zoneLabelIcon(polygon.name),
+        }));
+      }
+    }
+  }
+  if (!draw.mode) return;
+  if (draw.draft.length >= 3 && naver.maps.Polygon) {
+    drawnCtl.shapes.push(new naver.maps.Polygon({
+      map: drawnCtl.map,
+      paths: toDrawnLatLngs(draw.draft),
+      clickable: false,
+      ...polygonStyle(true, true),
+    }));
+  } else if (draw.draft.length === 2 && naver.maps.Polyline) {
+    drawnCtl.line = new naver.maps.Polyline({
+      map: drawnCtl.map,
+      path: toDrawnLatLngs(draw.draft),
+      strokeColor: ZONE_FILL,
+      strokeWeight: 3,
+      strokeOpacity: 0.9,
+      clickable: false,
+      zIndex: 31,
+    });
+  }
+  for (const [lat, lon] of draw.draft) {
+    drawnCtl.vertices.push(new naver.maps.Marker({
+      map: drawnCtl.map,
+      position: new naver.maps.LatLng(lat, lon),
+      clickable: false,
+      zIndex: 40,
+      icon: vertexIcon(),
+    }));
+  }
+}
+
+function bindDrawUi() {
+  const drawBtn = document.getElementById("draw-btn");
+  const undoBtn = document.getElementById("draw-undo");
+  const doneBtn = document.getElementById("draw-done");
+  const deleteBtn = document.getElementById("draw-delete");
+  const exportBtn = document.getElementById("draw-export");
+  const exportFab = document.getElementById("draw-export-fab");
+  const nameInput = document.getElementById("draw-name");
+  if (drawBtn) drawBtn.addEventListener("click", () => setDrawMode(!draw.mode));
+  if (undoBtn) undoBtn.addEventListener("click", () => undoDraftVertex());
+  if (doneBtn) doneBtn.addEventListener("click", () => finishDraft());
+  if (deleteBtn) deleteBtn.addEventListener("click", () => deleteSelectedDrawn());
+  if (exportBtn) exportBtn.addEventListener("click", () => exportDrawn());
+  if (exportFab) exportFab.addEventListener("click", () => exportDrawn());
+  if (nameInput) {
+    nameInput.addEventListener("change", (event) => renameSelectedDrawn(event.target.value));
+    nameInput.addEventListener("keydown", (event) => {
+      if (event.key === "Enter") {
+        event.preventDefault();
+        event.target.blur();
+      }
+    });
+  }
+  syncDrawUi();
+}
+
 function fillLegend(districts) {
   const list = document.getElementById("legend-list");
   if (!list) return;
@@ -349,6 +708,10 @@ async function boot() {
   const map = new naver.maps.Map(mapEl, options);
   resizeMap(map, mapEl);
   const drawn = drawDistricts(map, districts);
+  drawnCtl.map = map;
+  naver.maps.Event.addListener(map, "click", (event) => handleMapClick(event));
+  bindDrawUi();
+  renderDrawn();
   fitDistricts(map, bounds);
   syncLabelVisibility(map, drawn.labels);
   hideNote();
@@ -387,6 +750,7 @@ async function boot() {
   window.__dongMap = map;
   window.__dongDistricts = districts;
   window.__dongShapes = drawn.shapes;
+  window.__dongDraw = draw;
   window.__dongFit = () => fitDistricts(map, bounds);
   window.__dongYeongtong2North = function () {
     map.setCenter(new naver.maps.LatLng(37.2506, 127.0532));
