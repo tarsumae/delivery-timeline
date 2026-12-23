@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="robots" content="noindex">
+  <meta name="theme-color" content="#231F1B">
+  <meta name="color-scheme" content="light">
+  <title>행정동 배송권역</title>
+  <link rel="stylesheet" href="css/dong.css">
+</head>
+<body>
+  <div id="map"></div>
+  <div class="topbar">
+    <div class="title-card">
+      <h1>행정동 배송권역</h1>
+      <p>행정동 경계</p>
+    </div>
+    <div class="actions">
+      <button type="button" id="fit-btn">전체</button>
+      <button type="button" id="legend-btn" aria-expanded="true" aria-controls="legend">범례</button>
+    </div>
+  </div>
+  <aside id="legend" class="legend" data-open="true">
+    <h2>행정동</h2>
+    <ul id="legend-list"></ul>
+  </aside>
+  <p id="note" class="note" hidden></p>
+  <noscript><p class="note">지도를 보려면 JavaScript를 켜 주세요.</p></noscript>
+  <script src="config.js"></script>
+  <script type="module" src="js/dong.js"></script>
+</body>
+</html>
