@@ -22,6 +22,7 @@ export const DISTRICT_ORDER = [
   "영통2동",
   "영통3동",
   "광교1동",
+  "광교2동",
   "우만2동",
   "인계동",
 ];
@@ -36,9 +37,13 @@ export const DISTRICT_STYLE = {
   영통2동: { fill: "#B39DDB", stroke: "#4527A0", label: "영통2동" },
   영통3동: { fill: "#E0A0C8", stroke: "#AD1457", label: "영통3동" },
   광교1동: { fill: "#7EC8C3", stroke: "#00695C", label: "광교1동(이의동)" },
+  광교2동: { fill: "#F2D36B", stroke: "#F57F17", label: "광교2동" },
   우만2동: { fill: "#C4B09A", stroke: "#5D4037", label: "우만2동" },
   인계동: { fill: "#B0B0B0", stroke: "#424242", label: "인계동" },
 };
+
+export const DEFAULT_FILL_OPACITY = 0.32;
+export const DONG_FILL_OPACITY_KEY = "delivery-timeline.v1.dong-fill-opacity";
 
 export function shortDongName(admNm) {
   const text = String(admNm || "").trim();
@@ -168,6 +173,53 @@ export function saveDongDrawnPolygons(polygons, draft = [], storage) {
   }
 }
 
+export function clampFillOpacity(value) {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return DEFAULT_FILL_OPACITY;
+  return Math.min(1, Math.max(0, n));
+}
+
+export function fillOpacityPercent(opacity) {
+  return Math.round(clampFillOpacity(opacity) * 100);
+}
+
+export function loadDongFillOpacity(storage) {
+  const store = storage === undefined ? (typeof localStorage === "undefined" ? null : localStorage) : storage;
+  if (!store || typeof store.getItem !== "function") return DEFAULT_FILL_OPACITY;
+  try {
+    const raw = store.getItem(DONG_FILL_OPACITY_KEY);
+    if (raw == null || raw === "") return DEFAULT_FILL_OPACITY;
+    return clampFillOpacity(raw);
+  } catch (err) {
+    return DEFAULT_FILL_OPACITY;
+  }
+}
+
+export function saveDongFillOpacity(opacity, storage) {
+  const store = storage === undefined ? (typeof localStorage === "undefined" ? null : localStorage) : storage;
+  if (!store || typeof store.setItem !== "function") return false;
+  try {
+    store.setItem(DONG_FILL_OPACITY_KEY, String(clampFillOpacity(opacity)));
+    return true;
+  } catch (err) {
+    return false;
+  }
+}
+
+export function applyDistrictFillOpacity(shapes, opacity) {
+  const fillOpacity = clampFillOpacity(opacity);
+  for (const shape of shapes || []) {
+    try {
+      if (shape && typeof shape.setOptions === "function") {
+        shape.setOptions({ fillOpacity });
+      }
+    } catch (err) {
+      // Overlay updates can fail if the Naver map did not finish authenticating.
+    }
+  }
+  return fillOpacity;
+}
+
 export function districtsFromGeoJSON(geojson) {
   const features = (geojson && geojson.features) || [];
   const byName = new Map();
@@ -261,9 +313,10 @@ function fitDistricts(map, bounds) {
   }
 }
 
-function drawDistricts(map, districts) {
+function drawDistricts(map, districts, fillOpacity = DEFAULT_FILL_OPACITY) {
   const shapes = [];
   const labels = [];
+  const opacity = clampFillOpacity(fillOpacity);
   for (const district of districts) {
     for (const ring of district.rings) {
       shapes.push(
@@ -272,7 +325,7 @@ function drawDistricts(map, districts) {
           paths: toNaverPath(ring),
           clickable: false,
           fillColor: district.fill,
-          fillOpacity: 0.32,
+          fillOpacity: opacity,
           strokeColor: district.stroke,
           strokeOpacity: 0.92,
           strokeWeight: 2,
@@ -635,7 +688,41 @@ function fillLegend(districts) {
     .join("");
 }
 
+function syncOpacityUi(opacity) {
+  const slider = document.getElementById("fill-opacity");
+  const valueEl = document.getElementById("fill-opacity-value");
+  const percent = fillOpacityPercent(opacity);
+  if (slider) {
+    slider.value = String(percent);
+    slider.setAttribute("aria-valuenow", String(percent));
+  }
+  if (valueEl) valueEl.textContent = `${percent}%`;
+}
+
+let districtShapes = [];
+
+function bindOpacityUi() {
+  const slider = document.getElementById("fill-opacity");
+  let opacity = loadDongFillOpacity();
+  syncOpacityUi(opacity);
+  applyDistrictFillOpacity(districtShapes, opacity);
+  if (typeof window !== "undefined") window.__dongFillOpacity = opacity;
+  if (!slider || slider.dataset.bound === "true") return opacity;
+  slider.dataset.bound = "true";
+  const onInput = () => {
+    opacity = clampFillOpacity(Number(slider.value) / 100);
+    syncOpacityUi(opacity);
+    applyDistrictFillOpacity(districtShapes, opacity);
+    saveDongFillOpacity(opacity);
+    if (typeof window !== "undefined") window.__dongFillOpacity = opacity;
+  };
+  slider.addEventListener("input", onInput);
+  slider.addEventListener("change", onInput);
+  return opacity;
+}
+
 async function boot() {
+  bindOpacityUi();
   const mapEl = document.getElementById("map");
   const id = String(window.NAVER_CLIENT_ID || "").trim();
   if (!id) {
@@ -654,7 +741,7 @@ async function boot() {
   }
 
   const districts = districtsFromGeoJSON(geojson);
-  if (districts.length !== 11) {
+  if (districts.length !== DISTRICT_ORDER.length) {
     showNote("행정동 경계를 불러오지 못했습니다.");
     return;
   }
@@ -707,7 +794,9 @@ async function boot() {
 
   const map = new naver.maps.Map(mapEl, options);
   resizeMap(map, mapEl);
-  const drawn = drawDistricts(map, districts);
+  const drawn = drawDistricts(map, districts, loadDongFillOpacity());
+  districtShapes = drawn.shapes;
+  const fillOpacity = bindOpacityUi();
   drawnCtl.map = map;
   naver.maps.Event.addListener(map, "click", (event) => handleMapClick(event));
   bindDrawUi();
@@ -751,6 +840,7 @@ async function boot() {
   window.__dongDistricts = districts;
   window.__dongShapes = drawn.shapes;
   window.__dongDraw = draw;
+  window.__dongFillOpacity = fillOpacity;
   window.__dongFit = () => fitDistricts(map, bounds);
   window.__dongYeongtong2North = function () {
     map.setCenter(new naver.maps.LatLng(37.2506, 127.0532));
