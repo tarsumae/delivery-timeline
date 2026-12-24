@@ -396,9 +396,9 @@ function fitDistricts(map, bounds) {
     new naver.maps.LatLng(bounds.minLat, bounds.minLon),
     new naver.maps.LatLng(bounds.maxLat, bounds.maxLon)
   );
-  const pad = window.innerWidth < 720 ? 28 : 48;
+  const pad = window.innerWidth < 720 ? 24 : 40;
   try {
-    map.fitBounds(box, { top: pad + 36, right: pad + 8, bottom: pad + 28, left: pad });
+    map.fitBounds(box, { top: pad + 8, right: pad + 8, bottom: pad + 20, left: pad });
   } catch (err) {
     map.fitBounds(box);
   }
@@ -514,6 +514,7 @@ function syncDrawUi() {
   const exportFab = document.getElementById("draw-export-fab");
   const drawBtn = document.getElementById("draw-btn");
   const hideBtn = document.getElementById("draw-hide");
+  const stopBtn = document.getElementById("draw-stop");
   if (!panel || !drawBtn) return;
   const hidden = drawnZonesAreHidden(draw.zonesHidden, draw.polygons.length);
   const selected = hidden ? null : (draw.polygons.find((item) => item.id === draw.selectedId) || null);
@@ -529,6 +530,7 @@ function syncDrawUi() {
   doneBtn.hidden = !draw.mode;
   doneBtn.disabled = !draw.mode || draw.draft.length < 3;
   deleteBtn.hidden = !((selected && !draw.mode) || (draw.mode && draw.draft.length));
+  if (stopBtn) stopBtn.hidden = !draw.mode;
   nameWrap.hidden = !(selected && !draw.mode);
   if (colorWrap) colorWrap.hidden = !(selected && !draw.mode);
   if (selected && !draw.mode && document.activeElement !== nameInput) {
@@ -658,7 +660,38 @@ async function exportDrawn() {
   showDrawToast(copied ? "구역 JSON을 복사하고 저장했습니다" : "구역 JSON 파일을 저장했습니다");
 }
 
+let menuOpen = false;
+
+function setMenuOpen(open) {
+  menuOpen = !!open;
+  const panel = document.getElementById("menu-panel");
+  const btn = document.getElementById("menu-btn");
+  if (panel) panel.hidden = !menuOpen;
+  if (btn) {
+    btn.setAttribute("aria-expanded", menuOpen ? "true" : "false");
+    btn.setAttribute("aria-label", menuOpen ? "메뉴 닫기" : "메뉴 열기");
+  }
+}
+
+function bindMenuUi() {
+  const btn = document.getElementById("menu-btn");
+  const closeBtn = document.getElementById("menu-close");
+  if (btn) btn.addEventListener("click", () => setMenuOpen(!menuOpen));
+  if (closeBtn) closeBtn.addEventListener("click", () => setMenuOpen(false));
+  const mapEl = document.getElementById("map");
+  if (mapEl) {
+    mapEl.addEventListener("click", () => {
+      if (menuOpen) setMenuOpen(false);
+    });
+  }
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && menuOpen) setMenuOpen(false);
+  });
+  setMenuOpen(false);
+}
+
 function handleMapClick(event) {
+  if (menuOpen) setMenuOpen(false);
   const point = eventLatLng(event);
   if (draw.mode) {
     if (point) addDraftVertex(point.lat, point.lon);
@@ -722,7 +755,7 @@ function clearDrawn() {
 function renderDrawn() {
   clearDrawn();
   syncDrawUi();
-  if (!drawnCtl.map || !window.naver || !naver.maps.Polygon) return;
+  if (!drawnCtl.map || !window.naver || !naver.maps || !naver.maps.Polygon) return;
   const hidden = drawnZonesAreHidden(draw.zonesHidden, draw.polygons.length);
   for (const polygon of hidden ? [] : draw.polygons) {
     const selected = polygon.id === draw.selectedId && !draw.mode;
@@ -736,6 +769,7 @@ function renderDrawn() {
     naver.maps.Event.addListener(shape, "click", () => {
       pickedDrawn = true;
       setTimeout(() => { pickedDrawn = false; }, 0);
+      setMenuOpen(false);
       selectDrawn(id);
     });
     drawnCtl.shapes.push(shape);
@@ -790,10 +824,18 @@ function bindDrawUi() {
   const deleteBtn = document.getElementById("draw-delete");
   const exportBtn = document.getElementById("draw-export");
   const exportFab = document.getElementById("draw-export-fab");
+  const stopBtn = document.getElementById("draw-stop");
   const nameInput = document.getElementById("draw-name");
   const colorButtons = document.querySelectorAll("#draw-colors .draw-color");
-  if (drawBtn) drawBtn.addEventListener("click", () => setDrawMode(!draw.mode));
+  if (drawBtn) {
+    drawBtn.addEventListener("click", () => {
+      const next = !draw.mode;
+      if (next) setMenuOpen(false);
+      setDrawMode(next);
+    });
+  }
   if (hideBtn) hideBtn.addEventListener("click", () => toggleDrawnVisibility());
+  if (stopBtn) stopBtn.addEventListener("click", () => setDrawMode(false));
   if (undoBtn) undoBtn.addEventListener("click", () => undoDraftVertex());
   if (doneBtn) doneBtn.addEventListener("click", () => finishDraft());
   if (deleteBtn) deleteBtn.addEventListener("click", () => deleteSelectedDrawn());
@@ -859,6 +901,7 @@ function bindOpacityUi() {
 }
 
 async function boot() {
+  bindMenuUi();
   bindOpacityUi();
   const mapEl = document.getElementById("map");
   const id = String(window.NAVER_CLIENT_ID || "").trim();
@@ -956,21 +999,12 @@ async function boot() {
   }
   naver.maps.Event.addListener(map, "zoom_changed", () => syncLabelVisibility(map, drawn.labels));
 
-  const legend = document.getElementById("legend");
-  const legendBtn = document.getElementById("legend-btn");
-  if (legend && legendBtn) {
-    const compact = window.innerWidth <= 720;
-    legend.dataset.open = compact ? "false" : "true";
-    legendBtn.setAttribute("aria-expanded", compact ? "false" : "true");
-    legendBtn.addEventListener("click", () => {
-      const open = legend.dataset.open !== "true";
-      legend.dataset.open = open ? "true" : "false";
-      legendBtn.setAttribute("aria-expanded", open ? "true" : "false");
-    });
-  }
   const fitBtn = document.getElementById("fit-btn");
   if (fitBtn) {
-    fitBtn.addEventListener("click", () => fitDistricts(map, bounds));
+    fitBtn.addEventListener("click", () => {
+      fitDistricts(map, bounds);
+      setMenuOpen(false);
+    });
   }
 
   window.__dongMap = map;
