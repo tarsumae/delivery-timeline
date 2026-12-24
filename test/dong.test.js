@@ -5,10 +5,12 @@ import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 import {
   DEFAULT_FILL_OPACITY,
+  DEFAULT_ZONE_COLOR,
   DISTRICT_ORDER,
   DISTRICT_STYLE,
   DONG_DRAWN_POLYGONS_KEY,
   DONG_FILL_OPACITY_KEY,
+  ZONE_COLORS,
   applyDistrictFillOpacity,
   clampFillOpacity,
   collectBounds,
@@ -17,10 +19,14 @@ import {
   loadDongDrawnPolygons,
   loadDongFillOpacity,
   lonLatToLatLng,
+  normalizeZoneColor,
+  parseDongDrawnPolygons,
   ringsFromGeometry,
   saveDongDrawnPolygons,
   saveDongFillOpacity,
+  serializeDongDrawnPolygons,
   shortDongName,
+  zoneColorStyle,
 } from "../js/dong.js";
 import {
   DRAWN_POLYGONS_KEY,
@@ -87,14 +93,14 @@ test("dong page has the same polygon drawing controls as the timeline map", asyn
   assert.match(js, /handleMapClick/);
   assert.match(js, /undoDraftVertex/);
   assert.match(js, /finishDraft/);
-  assert.match(js, /serializeDrawnPolygons/);
+  assert.match(js, /serializeDongDrawnPolygons/);
   assert.match(js, /delivery-zones\.json/);
   assert.match(js, /zIndex: draft \? 31/);
   assert.match(css, /\.map-tools/);
   assert.match(css, /\.zone-label/);
   assert.match(css, /bottom: calc\(52px/);
   assert.match(css, /bottom: calc\(56px/);
-  assert.match(css, /max-width: 156px/);
+  assert.match(css, /max-width: min\(220px/);
   assert.doesNotMatch(html, /주간|야간|정차|고객 메모/);
   assert.doesNotMatch(js, /saveDrawnPolygons\(|loadDrawnPolygons\(/);
 });
@@ -129,6 +135,7 @@ test("dong drawings stay on their own key and leave timeline zones untouched", (
   const loadedDong = loadDongDrawnPolygons(store);
   assert.equal(loadedDong.polygons.length, 1);
   assert.equal(loadedDong.polygons[0].name, "매탄");
+  assert.equal(loadedDong.polygons[0].color, DEFAULT_ZONE_COLOR);
   assert.equal(loadedDong.draft.length, 1);
 
   const loadedTimeline = loadDrawnPolygons(store);
@@ -242,4 +249,133 @@ test("dong fill opacity defaults to 0.32, persists, and updates every district s
   ];
   assert.equal(applyDistrictFillOpacity(shapes, 0.5), 0.5);
   assert.deepEqual(seen, [0.5, 0.5]);
+});
+
+function hexRgb(hex) {
+  const value = String(hex || "").replace("#", "");
+  return [
+    Number.parseInt(value.slice(0, 2), 16),
+    Number.parseInt(value.slice(2, 4), 16),
+    Number.parseInt(value.slice(4, 6), 16),
+  ];
+}
+
+function colorDistance(a, b) {
+  const left = hexRgb(a);
+  const right = hexRgb(b);
+  return Math.hypot(left[0] - right[0], left[1] - right[1], left[2] - right[2]);
+}
+
+test("selected dong zones can change color without breaking old saved drawings", async () => {
+  const html = await readFile(path.join(root, "dong.html"), "utf8");
+  const js = await readFile(path.join(root, "js/dong.js"), "utf8");
+  const css = await readFile(path.join(root, "css/dong.css"), "utf8");
+  const timeline = await readFile(path.join(root, "js/timeline.js"), "utf8");
+
+  assert.match(html, /id="draw-color-wrap"/);
+  assert.match(html, /id="draw-colors"/);
+  assert.match(html, />색</);
+  assert.match(html, /id="draw-undo"/);
+  assert.match(html, />되돌리기</);
+  assert.equal((html.match(/class="draw-color"/g) || []).length, ZONE_COLORS.length);
+  for (const item of ZONE_COLORS) {
+    assert.match(html, new RegExp(`data-color="${item.color}"`));
+    assert.match(html, new RegExp(`aria-label="${item.label}"`));
+    assert.match(css, new RegExp(item.color));
+  }
+  assert.match(js, /recolorSelectedDrawn/);
+  assert.match(js, /fillOpacity: draft \? 0\.14 : selected \? 0\.28 : 0\.18/);
+  assert.match(js, /strokeColor: selected \? palette\.stroke : palette\.color/);
+  assert.match(css, /\.draw-color-wrap/);
+  assert.match(css, /\.draw-colors/);
+  assert.match(css, /top: calc\(112px/);
+  assert.match(css, /top: calc\(124px/);
+  assert.doesNotMatch(html, /TIMELINE_PASSWORD|password|비밀번호/);
+  assert.doesNotMatch(timeline, /dong-drawn-polygons/);
+  assert.doesNotMatch(timeline, /ZONE_COLORS|serializeDongDrawnPolygons/);
+
+  assert.equal(DEFAULT_ZONE_COLOR, "#0F766E");
+  assert.equal(ZONE_COLORS.length, 6);
+  assert.equal(normalizeZoneColor(""), DEFAULT_ZONE_COLOR);
+  assert.equal(normalizeZoneColor("#ff00aa"), DEFAULT_ZONE_COLOR);
+  assert.equal(normalizeZoneColor("1d4ed8"), "#1D4ED8");
+  assert.equal(zoneColorStyle("#9F1239").stroke, "#881337");
+
+  const zoneHexes = ZONE_COLORS.map((item) => item.color);
+  assert.equal(new Set(zoneHexes).size, zoneHexes.length);
+  for (let i = 0; i < zoneHexes.length; i += 1) {
+    for (let j = i + 1; j < zoneHexes.length; j += 1) {
+      assert.ok(colorDistance(zoneHexes[i], zoneHexes[j]) >= 70, `${zoneHexes[i]} vs ${zoneHexes[j]}`);
+    }
+    for (const district of Object.values(DISTRICT_STYLE)) {
+      assert.ok(
+        colorDistance(zoneHexes[i], district.fill) >= 80,
+        `${zoneHexes[i]} too close to district fill ${district.fill}`
+      );
+    }
+  }
+
+  const ring = [
+    [37.25, 127.05],
+    [37.25, 127.06],
+    [37.26, 127.055],
+  ];
+  const legacy = JSON.stringify({
+    v: 1,
+    polygons: [{ id: "old1", name: "노원신", ring }],
+    draft: [],
+  });
+  const parsedLegacy = parseDongDrawnPolygons(legacy);
+  assert.equal(parsedLegacy.polygons.length, 1);
+  assert.equal(parsedLegacy.polygons[0].name, "노원신");
+  assert.equal(parsedLegacy.polygons[0].color, DEFAULT_ZONE_COLOR);
+  assert.deepEqual(parsedLegacy.polygons[0].ring, ring);
+
+  const exported = serializeDongDrawnPolygons([
+    { id: "z-blue", name: "야간", color: "#1D4ED8", ring },
+    { id: "z-old", name: "기존", ring },
+  ]);
+  assert.match(exported, /"color": "#1D4ED8"/);
+  assert.match(exported, /"color": "#0F766E"/);
+  const parsedExport = parseDongDrawnPolygons(exported);
+  assert.equal(parsedExport.polygons[0].color, "#1D4ED8");
+  assert.equal(parsedExport.polygons[1].color, DEFAULT_ZONE_COLOR);
+
+  const storage = new Map();
+  const store = {
+    getItem: (key) => storage.get(key) ?? null,
+    setItem: (key, value) => storage.set(key, value),
+  };
+  store.setItem(DONG_DRAWN_POLYGONS_KEY, legacy);
+  const loadedLegacy = loadDongDrawnPolygons(store);
+  assert.equal(loadedLegacy.polygons[0].color, DEFAULT_ZONE_COLOR);
+  assert.equal(storage.get(DONG_DRAWN_POLYGONS_KEY), legacy);
+
+  assert.equal(
+    saveDongDrawnPolygons(
+      [
+        { id: "z-blue", name: "야간", color: "#1D4ED8", ring },
+        { id: "z-rose", name: "주간", color: "#9F1239", ring },
+      ],
+      [],
+      store
+    ),
+    true
+  );
+  const loaded = loadDongDrawnPolygons(store);
+  assert.equal(loaded.polygons[0].color, "#1D4ED8");
+  assert.equal(loaded.polygons[1].color, "#9F1239");
+  assert.equal(loaded.polygons[0].name, "야간");
+
+  const timelineBefore = storage.get(DRAWN_POLYGONS_KEY);
+  assert.equal(saveDrawnPolygons([{ id: "t1", name: "타임라인", ring }], [], store), true);
+  const timelineSaved = storage.get(DRAWN_POLYGONS_KEY);
+  assert.notEqual(timelineSaved, timelineBefore);
+  assert.equal(
+    saveDongDrawnPolygons([{ id: "z-blue", name: "야간", color: "#6B21A8", ring }], [], store),
+    true
+  );
+  assert.equal(storage.get(DRAWN_POLYGONS_KEY), timelineSaved);
+  assert.equal(loadDrawnPolygons(store).polygons[0].name, "타임라인");
+  assert.equal(loadDrawnPolygons(store).polygons[0].color, undefined);
 });

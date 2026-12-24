@@ -9,7 +9,6 @@ import {
   parseDrawnPolygons,
   polygonAreaM2,
   ringCentroid as drawnRingCentroid,
-  serializeDrawnPolygons,
 } from "./timeline.js";
 
 export const DISTRICT_ORDER = [
@@ -152,11 +151,90 @@ export function collectBounds(districts) {
 // Separate from the timeline page so drawing here cannot overwrite saved zones.
 export const DONG_DRAWN_POLYGONS_KEY = "delivery-timeline.v1.dong-drawn-polygons";
 
+// Dark strokes stay distinct from the pastel administrative-district fills.
+export const DEFAULT_ZONE_COLOR = "#0F766E";
+export const ZONE_COLORS = [
+  { color: "#0F766E", stroke: "#115E59", label: "청록" },
+  { color: "#1D4ED8", stroke: "#1E40AF", label: "파랑" },
+  { color: "#9F1239", stroke: "#881337", label: "자주" },
+  { color: "#A16207", stroke: "#854D0E", label: "황토" },
+  { color: "#6B21A8", stroke: "#581C87", label: "보라" },
+  { color: "#111827", stroke: "#030712", label: "검정" },
+];
+
+const ZONE_COLOR_BY_HEX = new Map(ZONE_COLORS.map((item) => [item.color, item]));
+
+export function normalizeZoneColor(value) {
+  const hex = String(value || "").trim().toUpperCase();
+  const withHash = hex.startsWith("#") ? hex : `#${hex}`;
+  return ZONE_COLOR_BY_HEX.has(withHash) ? withHash : DEFAULT_ZONE_COLOR;
+}
+
+export function zoneColorStyle(value) {
+  return ZONE_COLOR_BY_HEX.get(normalizeZoneColor(value)) || ZONE_COLOR_BY_HEX.get(DEFAULT_ZONE_COLOR);
+}
+
+function rawDongPolygonList(json) {
+  let data = json;
+  if (typeof json === "string") {
+    const text = json.trim();
+    if (!text) return [];
+    try {
+      data = JSON.parse(text);
+    } catch (err) {
+      return [];
+    }
+  }
+  if (!data || typeof data !== "object") return [];
+  const list = Array.isArray(data) ? data : data.polygons;
+  return Array.isArray(list) ? list : [];
+}
+
+export function attachDongPolygonColors(polygons, rawJson) {
+  const rawList = rawDongPolygonList(rawJson);
+  const colorsById = new Map();
+  const colorsInOrder = [];
+  for (const raw of rawList) {
+    if (!raw || typeof raw !== "object") continue;
+    const source = raw.ring || raw.vertices || raw.path || raw.coords;
+    if (openDrawnRing(Array.isArray(source) ? source : []).length < 3) continue;
+    const color = normalizeZoneColor(raw.color);
+    colorsInOrder.push(color);
+    const id = String(raw.id || "").trim();
+    if (id) colorsById.set(id, color);
+  }
+  return (polygons || []).map((polygon, index) => ({
+    ...polygon,
+    color: colorsById.has(polygon.id) ? colorsById.get(polygon.id) : (colorsInOrder[index] || DEFAULT_ZONE_COLOR),
+  }));
+}
+
+export function parseDongDrawnPolygons(json) {
+  const parsed = parseDrawnPolygons(json);
+  return {
+    polygons: attachDongPolygonColors(parsed.polygons, json),
+    draft: parsed.draft,
+  };
+}
+
+export function serializeDongDrawnPolygons(polygons, draft = []) {
+  return `${JSON.stringify({
+    v: 1,
+    polygons: (polygons || []).map((item) => ({
+      id: item.id,
+      name: item.name || "",
+      color: normalizeZoneColor(item.color),
+      ring: openDrawnRing(item.ring),
+    })),
+    draft: openDrawnRing(draft),
+  }, null, 2)}\n`;
+}
+
 export function loadDongDrawnPolygons(storage) {
   const store = storage === undefined ? (typeof localStorage === "undefined" ? null : localStorage) : storage;
   if (!store || typeof store.getItem !== "function") return { polygons: [], draft: [] };
   try {
-    return parseDrawnPolygons(store.getItem(DONG_DRAWN_POLYGONS_KEY) || "");
+    return parseDongDrawnPolygons(store.getItem(DONG_DRAWN_POLYGONS_KEY) || "");
   } catch (err) {
     return { polygons: [], draft: [] };
   }
@@ -166,7 +244,7 @@ export function saveDongDrawnPolygons(polygons, draft = [], storage) {
   const store = storage === undefined ? (typeof localStorage === "undefined" ? null : localStorage) : storage;
   if (!store || typeof store.setItem !== "function") return false;
   try {
-    store.setItem(DONG_DRAWN_POLYGONS_KEY, serializeDrawnPolygons(polygons, draft));
+    store.setItem(DONG_DRAWN_POLYGONS_KEY, serializeDongDrawnPolygons(polygons, draft));
     return true;
   } catch (err) {
     return false;
@@ -363,7 +441,7 @@ function escapeHtml(value) {
   })[ch]);
 }
 
-const ZONE_FILL = "#0F766E";
+const ZONE_FILL = DEFAULT_ZONE_COLOR;
 
 const savedDraw = loadDongDrawnPolygons();
 const draw = {
@@ -413,6 +491,8 @@ function syncDrawUi() {
   const areaEl = document.getElementById("draw-area");
   const nameWrap = document.getElementById("draw-name-wrap");
   const nameInput = document.getElementById("draw-name");
+  const colorWrap = document.getElementById("draw-color-wrap");
+  const colorButtons = document.querySelectorAll("#draw-colors .draw-color");
   const undoBtn = document.getElementById("draw-undo");
   const doneBtn = document.getElementById("draw-done");
   const deleteBtn = document.getElementById("draw-delete");
@@ -434,8 +514,14 @@ function syncDrawUi() {
   doneBtn.disabled = !draw.mode || draw.draft.length < 3;
   deleteBtn.hidden = !((selected && !draw.mode) || (draw.mode && draw.draft.length));
   nameWrap.hidden = !(selected && !draw.mode);
+  if (colorWrap) colorWrap.hidden = !(selected && !draw.mode);
   if (selected && !draw.mode && document.activeElement !== nameInput) {
     nameInput.value = selected.name || "";
+  }
+  const selectedColor = selected && !draw.mode ? normalizeZoneColor(selected.color) : "";
+  for (const button of colorButtons) {
+    const on = button.getAttribute("data-color") === selectedColor;
+    button.setAttribute("aria-checked", on ? "true" : "false");
   }
   exportBtn.hidden = draw.polygons.length === 0 || !selected || draw.mode;
   exportFab.hidden = draw.polygons.length === 0 || !panel.hidden;
@@ -467,6 +553,7 @@ function finishDraft() {
   const polygon = {
     id: makeDrawnId(),
     name: "",
+    color: DEFAULT_ZONE_COLOR,
     ring: openDrawnRing(draw.draft),
   };
   draw.polygons.push(polygon);
@@ -505,12 +592,20 @@ function renameSelectedDrawn(name) {
   renderDrawn();
 }
 
+function recolorSelectedDrawn(color) {
+  const selected = draw.polygons.find((item) => item.id === draw.selectedId);
+  if (!selected || draw.mode) return;
+  selected.color = normalizeZoneColor(color);
+  persistDraw();
+  renderDrawn();
+}
+
 async function exportDrawn() {
   if (!draw.polygons.length) {
     showDrawToast("내보낼 구역이 없습니다");
     return;
   }
-  const json = serializeDrawnPolygons(draw.polygons);
+  const json = serializeDongDrawnPolygons(draw.polygons);
   let copied = false;
   if (navigator.clipboard && navigator.clipboard.writeText) {
     try {
@@ -567,11 +662,12 @@ function toDrawnLatLngs(ring) {
   return (ring || []).map(([lat, lon]) => new naver.maps.LatLng(lat, lon));
 }
 
-function polygonStyle(selected, draft) {
+function polygonStyle(selected, draft, color) {
+  const palette = zoneColorStyle(draft ? DEFAULT_ZONE_COLOR : color);
   return {
-    fillColor: ZONE_FILL,
+    fillColor: palette.color,
     fillOpacity: draft ? 0.14 : selected ? 0.28 : 0.18,
-    strokeColor: selected ? "#115E59" : ZONE_FILL,
+    strokeColor: selected ? palette.stroke : palette.color,
     strokeWeight: selected ? 5 : 3,
     strokeOpacity: 0.95,
     zIndex: draft ? 31 : selected ? 32 : 30,
@@ -599,7 +695,7 @@ function renderDrawn() {
       map: drawnCtl.map,
       paths: toDrawnLatLngs(polygon.ring),
       clickable: !draw.mode,
-      ...polygonStyle(selected, false),
+      ...polygonStyle(selected, false, polygon.color),
     });
     const id = polygon.id;
     naver.maps.Event.addListener(shape, "click", () => {
@@ -659,6 +755,7 @@ function bindDrawUi() {
   const exportBtn = document.getElementById("draw-export");
   const exportFab = document.getElementById("draw-export-fab");
   const nameInput = document.getElementById("draw-name");
+  const colorButtons = document.querySelectorAll("#draw-colors .draw-color");
   if (drawBtn) drawBtn.addEventListener("click", () => setDrawMode(!draw.mode));
   if (undoBtn) undoBtn.addEventListener("click", () => undoDraftVertex());
   if (doneBtn) doneBtn.addEventListener("click", () => finishDraft());
@@ -673,6 +770,9 @@ function bindDrawUi() {
         event.target.blur();
       }
     });
+  }
+  for (const button of colorButtons) {
+    button.addEventListener("click", () => recolorSelectedDrawn(button.getAttribute("data-color")));
   }
   syncDrawUi();
 }

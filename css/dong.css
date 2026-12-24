@@ -257,6 +257,52 @@ body {
   outline: none;
 }
 
+.draw-color-wrap {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0 0 6px;
+}
+
+.draw-color-label {
+  flex: none;
+  margin-top: 12px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.draw-colors {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.draw-color {
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  border-radius: 50%;
+  border: 2px solid #fff;
+  background: var(--swatch, #0F766E);
+  box-shadow: 0 0 0 1px #D9D1C6, 0 2px 8px rgba(28, 25, 23, 0.08);
+}
+
+.draw-color[data-color="#0F766E"] { --swatch: #0F766E; }
+.draw-color[data-color="#1D4ED8"] { --swatch: #1D4ED8; }
+.draw-color[data-color="#9F1239"] { --swatch: #9F1239; }
+.draw-color[data-color="#A16207"] { --swatch: #A16207; }
+.draw-color[data-color="#6B21A8"] { --swatch: #6B21A8; }
+.draw-color[data-color="#111827"] { --swatch: #111827; }
+
+.draw-color[aria-checked="true"] {
+  box-shadow: 0 0 0 2px var(--ink), 0 2px 8px rgba(28, 25, 23, 0.12);
+}
+
 .draw-actions,
 .draw-launch {
   display: flex;
@@ -339,11 +385,11 @@ body {
   }
   .title-card h1 { font-size: 15px; }
   .legend {
-    top: auto;
-    bottom: calc(56px + env(safe-area-inset-bottom));
+    top: calc(112px + env(safe-area-inset-top));
+    bottom: auto;
     right: calc(8px + env(safe-area-inset-right));
     left: auto;
-    max-height: 42%;
+    max-height: min(42%, calc(100% - 280px));
   }
   .legend[data-open="false"] { display: none; }
   .dong-label { font-size: 11px; padding: 1px 5px; }
@@ -360,11 +406,21 @@ body {
     padding: 8px 10px;
   }
   .opacity-row { gap: 6px; }
-  .legend { width: 148px; }
+  .legend {
+    width: 148px;
+    top: calc(124px + env(safe-area-inset-top));
+  }
   .map-tools {
-    max-width: 156px;
+    max-width: min(220px, calc(100vw - 16px));
   }
   .draw-panel { padding: 6px; }
+  .draw-color-wrap {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 4px;
+  }
+  .draw-color-label { margin-top: 0; }
+  .draw-colors { gap: 6px; }
   #draw-btn,
   #draw-export-fab,
   #draw-undo,
