@@ -100,7 +100,7 @@ test("dong page has the same polygon drawing controls as the timeline map", asyn
   assert.match(css, /\.zone-label/);
   assert.match(css, /bottom: calc\(52px/);
   assert.match(css, /bottom: calc\(56px/);
-  assert.match(css, /max-width: 156px/);
+  assert.match(css, /max-width: min\(220px/);
   assert.doesNotMatch(html, /주간|야간|정차|고객 메모/);
   assert.doesNotMatch(js, /saveDrawnPolygons\(|loadDrawnPolygons\(/);
 });
@@ -288,7 +288,8 @@ test("selected dong zones can change color without breaking old saved drawings",
   assert.match(js, /strokeColor: selected \? palette\.stroke : palette\.color/);
   assert.match(css, /\.draw-color-wrap/);
   assert.match(css, /\.draw-colors/);
-  assert.match(css, /max-width: 156px/);
+  assert.match(css, /top: calc\(112px/);
+  assert.match(css, /top: calc\(124px/);
   assert.doesNotMatch(html, /TIMELINE_PASSWORD|password|비밀번호/);
   assert.doesNotMatch(timeline, /dong-drawn-polygons/);
   assert.doesNotMatch(timeline, /ZONE_COLORS|serializeDongDrawnPolygons/);

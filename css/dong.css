@@ -385,11 +385,11 @@ body {
   }
   .title-card h1 { font-size: 15px; }
   .legend {
-    top: auto;
-    bottom: calc(56px + env(safe-area-inset-bottom));
+    top: calc(112px + env(safe-area-inset-top));
+    bottom: auto;
     right: calc(8px + env(safe-area-inset-right));
     left: auto;
-    max-height: 42%;
+    max-height: min(42%, calc(100% - 280px));
   }
   .legend[data-open="false"] { display: none; }
   .dong-label { font-size: 11px; padding: 1px 5px; }
@@ -406,9 +406,12 @@ body {
     padding: 8px 10px;
   }
   .opacity-row { gap: 6px; }
-  .legend { width: 148px; }
+  .legend {
+    width: 148px;
+    top: calc(124px + env(safe-area-inset-top));
+  }
   .map-tools {
-    max-width: 156px;
+    max-width: min(220px, calc(100vw - 16px));
   }
   .draw-panel { padding: 6px; }
   .draw-color-wrap {
@@ -417,13 +420,7 @@ body {
     gap: 4px;
   }
   .draw-color-label { margin-top: 0; }
-  .draw-colors { gap: 4px; }
-  .draw-color {
-    width: 40px;
-    height: 40px;
-    min-width: 40px;
-    min-height: 40px;
-  }
+  .draw-colors { gap: 6px; }
   #draw-btn,
   #draw-export-fab,
   #draw-undo,
