@@ -4,14 +4,22 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 import {
+  DEFAULT_FILL_OPACITY,
   DISTRICT_ORDER,
+  DISTRICT_STYLE,
   DONG_DRAWN_POLYGONS_KEY,
+  DONG_FILL_OPACITY_KEY,
+  applyDistrictFillOpacity,
+  clampFillOpacity,
   collectBounds,
   districtsFromGeoJSON,
+  fillOpacityPercent,
   loadDongDrawnPolygons,
+  loadDongFillOpacity,
   lonLatToLatLng,
   ringsFromGeometry,
   saveDongDrawnPolygons,
+  saveDongFillOpacity,
   shortDongName,
 } from "../js/dong.js";
 import {
@@ -34,6 +42,8 @@ test("dong page uses the Naver dynamic map and the existing public key path", as
   assert.doesNotMatch(js, /ncpClientId/);
   assert.match(js, /naver\.maps\.Polygon/);
   assert.match(js, /data\/hjd_11\.geojson/);
+  assert.match(js, /광교2동/);
+  assert.match(js, /DISTRICT_ORDER\.length/);
   assert.match(js, /logoControl:\s*true/);
   assert.match(js, /mapDataControl:\s*true/);
   assert.match(js, /setSize/);
@@ -59,6 +69,8 @@ test("dong page has the same polygon drawing controls as the timeline map", asyn
   const js = await readFile(path.join(root, "js/dong.js"), "utf8");
   const css = await readFile(path.join(root, "css/dong.css"), "utf8");
 
+  assert.match(html, /id="fill-opacity"/);
+  assert.match(html, />투명도</);
   assert.match(html, /id="draw-btn"/);
   assert.match(html, />그리기</);
   assert.match(html, /id="draw-undo"/);
@@ -125,13 +137,21 @@ test("dong drawings stay on their own key and leave timeline zones untouched", (
   assert.equal(loadedTimeline.polygons[0].id, "t1");
 });
 
-test("hjd_11.geojson has the 11 delivery districts and no Mangpo", async () => {
+test("hjd_11.geojson has the 11 delivery districts, Gwanggyo 2-dong, and no Mangpo", async () => {
   const geojson = JSON.parse(await readFile(path.join(root, "data/hjd_11.geojson"), "utf8"));
   const districts = districtsFromGeoJSON(geojson);
-  assert.equal(districts.length, 11);
+  assert.equal(DISTRICT_ORDER.length, 12);
+  assert.equal(districts.length, 12);
   assert.deepEqual(districts.map((d) => d.name), DISTRICT_ORDER);
   const names = geojson.features.map((f) => f.properties.adm_nm).join(" ");
+  assert.match(names, /광교2동/);
   assert.doesNotMatch(names, /망포/);
+  const fills = new Set(districts.map((d) => d.fill));
+  assert.equal(fills.size, districts.length);
+  const gwanggyo2 = districts.find((d) => d.name === "광교2동");
+  assert.equal(gwanggyo2.label, "광교2동");
+  assert.equal(gwanggyo2.fill, DISTRICT_STYLE.광교2동.fill);
+  assert.notEqual(gwanggyo2.fill, DISTRICT_STYLE.광교1동.fill);
   for (const district of districts) {
     assert.ok(district.rings.length >= 1);
     assert.ok(district.labelAt);
@@ -150,7 +170,7 @@ test("GeoJSON lon/lat is converted to Naver lat/lon without swapping districts",
   assert.equal(rings[0][0].lon, first[0]);
   const bounds = collectBounds(districtsFromGeoJSON(geojson));
   assert.ok(bounds.minLat < 37.25 && bounds.maxLat > 37.31);
-  assert.ok(bounds.minLon < 127.03 && bounds.maxLon > 127.08);
+  assert.ok(bounds.minLon < 127.03 && bounds.maxLon > 127.09);
 });
 
 test("Yeongtong 2-dong north boundary shares vertices with Maetan 3-dong", async () => {
@@ -165,4 +185,61 @@ test("Yeongtong 2-dong north boundary shares vertices with Maetan 3-dong", async
   assert.ok(shared.length >= 20, "north boundary should stay a continuous shared chain");
   assert.equal(yt2[0][0], yt2[yt2.length - 1][0]);
   assert.equal(yt2[0][1], yt2[yt2.length - 1][1]);
+});
+
+test("Gwanggyo 2-dong shares a continuous boundary with Woncheon and Gwanggyo 1-dong", async () => {
+  const geojson = JSON.parse(await readFile(path.join(root, "data/hjd_11.geojson"), "utf8"));
+  const ringOf = (name) => {
+    const feature = geojson.features.find((f) => shortDongName(f.properties.adm_nm) === name);
+    return feature.geometry.coordinates[0][0];
+  };
+  const gg2 = ringOf("광교2동");
+  assert.equal(gg2[0][0], gg2[gg2.length - 1][0]);
+  assert.equal(gg2[0][1], gg2[gg2.length - 1][1]);
+  const sharedCount = (name) => {
+    const other = new Set(ringOf(name).map((p) => p[0] + "," + p[1]));
+    return gg2.filter((p) => other.has(p[0] + "," + p[1])).length;
+  };
+  assert.ok(sharedCount("원천동") >= 17, "Woncheon boundary should stay a continuous shared chain");
+  assert.ok(sharedCount("광교1동") >= 6, "Gwanggyo 1-dong boundary should stay a continuous shared chain");
+});
+
+test("dong fill opacity defaults to 0.32, persists, and updates every district shape", async () => {
+  const html = await readFile(path.join(root, "dong.html"), "utf8");
+  const js = await readFile(path.join(root, "js/dong.js"), "utf8");
+  const css = await readFile(path.join(root, "css/dong.css"), "utf8");
+  assert.match(html, /id="fill-opacity"/);
+  assert.match(html, /type="range"/);
+  assert.match(html, /value="32"/);
+  assert.match(js, /DEFAULT_FILL_OPACITY = 0\.32/);
+  assert.match(js, /fillOpacity: opacity/);
+  assert.match(js, /applyDistrictFillOpacity/);
+  assert.match(css, /#fill-opacity/);
+  assert.match(css, /\.opacity-row/);
+  assert.equal(DEFAULT_FILL_OPACITY, 0.32);
+  assert.equal(clampFillOpacity("nope"), 0.32);
+  assert.equal(clampFillOpacity(-1), 0);
+  assert.equal(clampFillOpacity(2), 1);
+  assert.equal(fillOpacityPercent(0.32), 32);
+
+  const storage = new Map();
+  const store = {
+    getItem: (key) => storage.get(key) ?? null,
+    setItem: (key, value) => storage.set(key, value),
+  };
+  assert.equal(loadDongFillOpacity(store), 0.32);
+  assert.equal(saveDongFillOpacity(0.18, store), true);
+  assert.equal(storage.get(DONG_FILL_OPACITY_KEY), "0.18");
+  assert.equal(loadDongFillOpacity(store), 0.18);
+  assert.equal(saveDongDrawnPolygons([{ id: "d1", name: "매탄", ring: [[37.25, 127.05], [37.25, 127.06], [37.26, 127.055]] }], [], store), true);
+  assert.equal(loadDongFillOpacity(store), 0.18);
+
+  const seen = [];
+  const shapes = [
+    { setOptions: (opts) => seen.push(opts.fillOpacity) },
+    { setOptions: (opts) => seen.push(opts.fillOpacity) },
+    { setOptions: () => { throw new Error("map"); } },
+  ];
+  assert.equal(applyDistrictFillOpacity(shapes, 0.5), 0.5);
+  assert.deepEqual(seen, [0.5, 0.5]);
 });
