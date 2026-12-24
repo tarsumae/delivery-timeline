@@ -37,6 +37,17 @@
         <span class="draw-name-label">이름</span>
         <input id="draw-name" type="text" maxlength="40" placeholder="예: 매탄 구역" autocomplete="off" enterkeyhint="done">
       </label>
+      <div id="draw-color-wrap" class="draw-color-wrap" hidden>
+        <span class="draw-color-label" id="draw-color-label">색</span>
+        <div id="draw-colors" class="draw-colors" role="radiogroup" aria-labelledby="draw-color-label">
+          <button type="button" class="draw-color" data-color="#0F766E" role="radio" aria-checked="false" aria-label="청록"></button>
+          <button type="button" class="draw-color" data-color="#1D4ED8" role="radio" aria-checked="false" aria-label="파랑"></button>
+          <button type="button" class="draw-color" data-color="#9F1239" role="radio" aria-checked="false" aria-label="자주"></button>
+          <button type="button" class="draw-color" data-color="#A16207" role="radio" aria-checked="false" aria-label="황토"></button>
+          <button type="button" class="draw-color" data-color="#6B21A8" role="radio" aria-checked="false" aria-label="보라"></button>
+          <button type="button" class="draw-color" data-color="#111827" role="radio" aria-checked="false" aria-label="검정"></button>
+        </div>
+      </div>
       <div class="draw-actions">
         <button id="draw-undo" type="button" hidden>되돌리기</button>
         <button id="draw-done" type="button" hidden>완료</button>

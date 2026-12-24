@@ -257,6 +257,52 @@ body {
   outline: none;
 }
 
+.draw-color-wrap {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0 0 6px;
+}
+
+.draw-color-label {
+  flex: none;
+  margin-top: 12px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.draw-colors {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.draw-color {
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  border-radius: 50%;
+  border: 2px solid #fff;
+  background: var(--swatch, #0F766E);
+  box-shadow: 0 0 0 1px #D9D1C6, 0 2px 8px rgba(28, 25, 23, 0.08);
+}
+
+.draw-color[data-color="#0F766E"] { --swatch: #0F766E; }
+.draw-color[data-color="#1D4ED8"] { --swatch: #1D4ED8; }
+.draw-color[data-color="#9F1239"] { --swatch: #9F1239; }
+.draw-color[data-color="#A16207"] { --swatch: #A16207; }
+.draw-color[data-color="#6B21A8"] { --swatch: #6B21A8; }
+.draw-color[data-color="#111827"] { --swatch: #111827; }
+
+.draw-color[aria-checked="true"] {
+  box-shadow: 0 0 0 2px var(--ink), 0 2px 8px rgba(28, 25, 23, 0.12);
+}
+
 .draw-actions,
 .draw-launch {
   display: flex;
@@ -365,6 +411,19 @@ body {
     max-width: 156px;
   }
   .draw-panel { padding: 6px; }
+  .draw-color-wrap {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 4px;
+  }
+  .draw-color-label { margin-top: 0; }
+  .draw-colors { gap: 4px; }
+  .draw-color {
+    width: 40px;
+    height: 40px;
+    min-width: 40px;
+    min-height: 40px;
+  }
   #draw-btn,
   #draw-export-fab,
   #draw-undo,
