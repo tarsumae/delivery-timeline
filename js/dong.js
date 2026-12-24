@@ -251,6 +251,19 @@ export function saveDongDrawnPolygons(polygons, draft = [], storage) {
   }
 }
 
+// Hide is a view-only switch. Saved polygons stay in localStorage.
+export function drawnZonesAreHidden(hidden, polygonCount) {
+  return !!hidden && Number(polygonCount) > 0;
+}
+
+export function drawnHideButtonLabel(hidden) {
+  return hidden ? "보이기" : "숨기기";
+}
+
+export function shouldSelectDrawnZone(hidden, drawing) {
+  return !drawing && !hidden;
+}
+
 export function clampFillOpacity(value) {
   const n = Number(value);
   if (!Number.isFinite(n)) return DEFAULT_FILL_OPACITY;
@@ -449,6 +462,7 @@ const draw = {
   draft: savedDraw.draft || [],
   polygons: savedDraw.polygons || [],
   selectedId: null,
+  zonesHidden: false,
   toastTimer: 0,
 };
 
@@ -499,8 +513,10 @@ function syncDrawUi() {
   const exportBtn = document.getElementById("draw-export");
   const exportFab = document.getElementById("draw-export-fab");
   const drawBtn = document.getElementById("draw-btn");
+  const hideBtn = document.getElementById("draw-hide");
   if (!panel || !drawBtn) return;
-  const selected = draw.polygons.find((item) => item.id === draw.selectedId) || null;
+  const hidden = drawnZonesAreHidden(draw.zonesHidden, draw.polygons.length);
+  const selected = hidden ? null : (draw.polygons.find((item) => item.id === draw.selectedId) || null);
   const ring = draw.mode ? draw.draft : (selected ? selected.ring : []);
   const area = ring && ring.length >= 3 ? `총면적 ${formatAreaM2(polygonAreaM2(ring))}` : "";
   panel.hidden = !(draw.mode || selected);
@@ -526,12 +542,27 @@ function syncDrawUi() {
   exportBtn.hidden = draw.polygons.length === 0 || !selected || draw.mode;
   exportFab.hidden = draw.polygons.length === 0 || !panel.hidden;
   drawBtn.setAttribute("aria-pressed", draw.mode ? "true" : "false");
+  if (hideBtn) {
+    hideBtn.hidden = draw.polygons.length === 0;
+    hideBtn.textContent = drawnHideButtonLabel(hidden);
+    hideBtn.setAttribute("aria-pressed", hidden ? "true" : "false");
+  }
 }
 
 function setDrawMode(on) {
   draw.mode = !!on;
-  if (draw.mode) draw.selectedId = null;
+  if (draw.mode) {
+    draw.selectedId = null;
+    draw.zonesHidden = false;
+  }
   persistDraw();
+  renderDrawn();
+}
+
+function toggleDrawnVisibility() {
+  if (!draw.polygons.length) return;
+  draw.zonesHidden = !draw.zonesHidden;
+  if (draw.zonesHidden) draw.selectedId = null;
   renderDrawn();
 }
 
@@ -560,6 +591,7 @@ function finishDraft() {
   draw.draft = [];
   draw.mode = false;
   draw.selectedId = polygon.id;
+  draw.zonesHidden = false;
   persistDraw();
   renderDrawn();
 }
@@ -574,12 +606,13 @@ function deleteSelectedDrawn() {
   if (!draw.selectedId) return;
   draw.polygons = draw.polygons.filter((item) => item.id !== draw.selectedId);
   draw.selectedId = null;
+  if (!draw.polygons.length) draw.zonesHidden = false;
   persistDraw();
   renderDrawn();
 }
 
 function selectDrawn(id) {
-  if (draw.mode) return;
+  if (!shouldSelectDrawnZone(drawnZonesAreHidden(draw.zonesHidden, draw.polygons.length), draw.mode)) return;
   draw.selectedId = id || null;
   renderDrawn();
 }
@@ -632,6 +665,7 @@ function handleMapClick(event) {
     return;
   }
   if (pickedDrawn) return;
+  if (!shouldSelectDrawnZone(drawnZonesAreHidden(draw.zonesHidden, draw.polygons.length), draw.mode)) return;
   if (point) {
     const hit = findDrawnPolygonAt(point.lat, point.lon, draw.polygons);
     if (hit) {
@@ -689,7 +723,8 @@ function renderDrawn() {
   clearDrawn();
   syncDrawUi();
   if (!drawnCtl.map || !window.naver || !naver.maps.Polygon) return;
-  for (const polygon of draw.polygons) {
+  const hidden = drawnZonesAreHidden(draw.zonesHidden, draw.polygons.length);
+  for (const polygon of hidden ? [] : draw.polygons) {
     const selected = polygon.id === draw.selectedId && !draw.mode;
     const shape = new naver.maps.Polygon({
       map: drawnCtl.map,
@@ -749,6 +784,7 @@ function renderDrawn() {
 
 function bindDrawUi() {
   const drawBtn = document.getElementById("draw-btn");
+  const hideBtn = document.getElementById("draw-hide");
   const undoBtn = document.getElementById("draw-undo");
   const doneBtn = document.getElementById("draw-done");
   const deleteBtn = document.getElementById("draw-delete");
@@ -757,6 +793,7 @@ function bindDrawUi() {
   const nameInput = document.getElementById("draw-name");
   const colorButtons = document.querySelectorAll("#draw-colors .draw-color");
   if (drawBtn) drawBtn.addEventListener("click", () => setDrawMode(!draw.mode));
+  if (hideBtn) hideBtn.addEventListener("click", () => toggleDrawnVisibility());
   if (undoBtn) undoBtn.addEventListener("click", () => undoDraftVertex());
   if (doneBtn) doneBtn.addEventListener("click", () => finishDraft());
   if (deleteBtn) deleteBtn.addEventListener("click", () => deleteSelectedDrawn());
@@ -940,6 +977,7 @@ async function boot() {
   window.__dongDistricts = districts;
   window.__dongShapes = drawn.shapes;
   window.__dongDraw = draw;
+  window.__dongZonesHidden = () => drawnZonesAreHidden(draw.zonesHidden, draw.polygons.length);
   window.__dongFillOpacity = fillOpacity;
   window.__dongFit = () => fitDistricts(map, bounds);
   window.__dongYeongtong2North = function () {
