@@ -50,31 +50,20 @@ body {
 .topbar > * { pointer-events: auto; }
 
 .title-card {
-  max-width: min(100%, 280px);
-  padding: 10px 12px;
+  width: min(208px, calc(100% - 72px));
+  max-width: min(100%, 208px);
+  padding: 2px 8px;
   background: rgba(255, 252, 248, 0.94);
   border: 1px solid var(--line);
-  border-radius: 14px;
+  border-radius: 12px;
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.12);
-}
-
-.title-card h1 {
-  margin: 0;
-  font-size: 16px;
-  line-height: 1.3;
-}
-
-.title-card p {
-  margin: 4px 0 0;
-  color: var(--muted);
-  font-size: 12px;
 }
 
 .opacity-row {
   display: flex;
   align-items: center;
-  gap: 8px;
-  margin: 8px 0 0;
+  gap: 6px;
+  margin: 0;
   min-height: 44px;
 }
 
@@ -94,7 +83,7 @@ body {
 
 #fill-opacity {
   flex: 1 1 auto;
-  min-width: 0;
+  min-width: 72px;
   width: 100%;
   height: 44px;
   margin: 0;
@@ -383,9 +372,9 @@ body {
 
 @media (max-width: 720px) {
   .title-card {
-    max-width: min(100%, 240px);
+    width: min(196px, calc(100% - 72px));
+    max-width: min(100%, 196px);
   }
-  .title-card h1 { font-size: 15px; }
   .legend {
     top: calc(112px + env(safe-area-inset-top));
     bottom: auto;
@@ -404,10 +393,13 @@ body {
 
 @media (max-width: 360px) {
   .title-card {
-    max-width: min(100%, 196px);
-    padding: 8px 10px;
+    width: min(188px, calc(100% - 68px));
+    max-width: min(100%, 188px);
+    padding: 2px 6px;
   }
-  .opacity-row { gap: 6px; }
+  .opacity-row { gap: 4px; }
+  .opacity-label,
+  .opacity-value { font-size: 11px; }
   .legend {
     width: 148px;
     top: calc(124px + env(safe-area-inset-top));
