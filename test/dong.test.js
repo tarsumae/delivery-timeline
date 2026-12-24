@@ -103,7 +103,7 @@ test("dong page has the same polygon drawing controls as the timeline map", asyn
   assert.match(css, /\.zone-label/);
   assert.match(css, /bottom: calc\(52px/);
   assert.match(css, /bottom: calc\(56px/);
-  assert.match(css, /max-width: min\(220px/);
+  assert.match(css, /right: calc\(8px \+ env\(safe-area-inset-right\)\)/);
   assert.doesNotMatch(html, /주간|야간|정차|고객 메모/);
   assert.doesNotMatch(js, /saveDrawnPolygons\(|loadDrawnPolygons\(/);
 });
@@ -224,7 +224,7 @@ test("dong fill opacity defaults to 0.32, persists, and updates every district s
   assert.match(html, /value="32"/);
   assert.match(html, />투명도</);
   assert.match(html, /id="fill-opacity-value"/);
-  assert.doesNotMatch(html, /<h1>/);
+  assert.match(html, /id="menu-panel"/);
   assert.doesNotMatch(html, /행정동 경계/);
   assert.match(js, /DEFAULT_FILL_OPACITY = 0\.32/);
   assert.match(js, /fillOpacity: opacity/);
@@ -232,8 +232,8 @@ test("dong fill opacity defaults to 0.32, persists, and updates every district s
   assert.match(css, /#fill-opacity/);
   assert.match(css, /\.opacity-row/);
   assert.match(css, /min-height: 44px/);
-  assert.match(css, /width: min\(208px/);
-  assert.match(css, /width: min\(188px/);
+  assert.match(css, /width: min\(300px, 50vw\)/);
+  assert.match(css, /width: 50vw/);
   assert.equal(DEFAULT_FILL_OPACITY, 0.32);
   assert.equal(clampFillOpacity("nope"), 0.32);
   assert.equal(clampFillOpacity(-1), 0);
@@ -299,8 +299,8 @@ test("selected dong zones can change color without breaking old saved drawings",
   assert.match(js, /strokeColor: selected \? palette\.stroke : palette\.color/);
   assert.match(css, /\.draw-color-wrap/);
   assert.match(css, /\.draw-colors/);
-  assert.match(css, /top: calc\(112px/);
-  assert.match(css, /top: calc\(124px/);
+  assert.match(css, /\.menu-panel/);
+  assert.match(css, /\.menu-btn/);
   assert.doesNotMatch(html, /TIMELINE_PASSWORD|password|비밀번호/);
   assert.doesNotMatch(timeline, /dong-drawn-polygons/);
   assert.doesNotMatch(timeline, /ZONE_COLORS|serializeDongDrawnPolygons/);
@@ -452,4 +452,44 @@ test("drawn dong zones can hide so the administrative districts stay visible", a
   assert.equal(saveDongDrawnPolygons(loaded.polygons, [], store), true);
   assert.equal(storage.get(DRAWN_POLYGONS_KEY), timelineSaved);
   assert.equal(loadDrawnPolygons(store).polygons[0].name, "타임라인");
+});
+
+test("dong map keeps every control inside a closed hamburger menu", async () => {
+  const html = await readFile(path.join(root, "dong.html"), "utf8");
+  const js = await readFile(path.join(root, "js/dong.js"), "utf8");
+  const css = await readFile(path.join(root, "css/dong.css"), "utf8");
+  const index = await readFile(path.join(root, "index.html"), "utf8");
+
+  assert.match(html, /id="menu-btn"/);
+  assert.match(html, /aria-controls="menu-panel"/);
+  assert.match(html, /aria-expanded="false"/);
+  assert.match(html, /id="menu-panel" class="menu-panel" hidden/);
+  assert.match(html, /id="menu-close"/);
+  assert.match(html, /id="fit-btn"/);
+  assert.match(html, />전체</);
+  assert.match(html, /id="legend"/);
+  assert.match(html, /id="legend-list"/);
+  assert.match(html, /id="draw-stop"/);
+  assert.match(html, />그리기 종료</);
+  assert.match(html, /<details class="usage">/);
+  assert.match(html, />사용법</);
+  assert.match(html, /메뉴에서 그리기를 누른 뒤 지도를 눌러 꼭짓점을 찍습니다/);
+  assert.match(html, /다 그린 구역을 지도에서 누르면 이름 입력, 6가지 색 변경, 지우기, 내보내기/);
+  assert.match(html, /숨기기\/보이기로 그린 구역을 잠시 가릴 수 있고, 투명도 슬라이더/);
+  assert.match(html, /본인 기기\(브라우저\)에만 저장되어 다른 기사 화면에는 보이지 않습니다/);
+  assert.doesNotMatch(html, /id="legend-btn"/);
+  assert.doesNotMatch(html, /class="topbar"/);
+  assert.doesNotMatch(html, /TIMELINE_PASSWORD|password|비밀번호/);
+  assert.match(js, /bindMenuUi/);
+  assert.match(js, /setMenuOpen/);
+  assert.match(js, /if \(next\) setMenuOpen\(false\)/);
+  assert.match(js, /if \(menuOpen\) setMenuOpen\(false\)/);
+  assert.match(js, /naver\.maps \|\| !naver\.maps\.Polygon/);
+  assert.match(css, /\.menu-btn/);
+  assert.match(css, /\.menu-panel/);
+  assert.match(css, /\.usage/);
+  assert.match(css, /width: min\(300px, 50vw\)/);
+  assert.match(css, /width: 50vw/);
+  assert.doesNotMatch(css, /#legend-btn/);
+  assert.doesNotMatch(index, /menu-panel|dong-hamburger/);
 });

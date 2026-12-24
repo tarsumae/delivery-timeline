@@ -11,22 +11,42 @@
 </head>
 <body>
   <div id="map"></div>
-  <div class="topbar">
-    <div class="title-card">
-      <label class="opacity-row" for="fill-opacity">
-        <span class="opacity-label">투명도</span>
-        <input id="fill-opacity" type="range" min="0" max="100" step="1" value="32" aria-valuemin="0" aria-valuemax="100" aria-valuenow="32">
-        <span id="fill-opacity-value" class="opacity-value">32%</span>
-      </label>
+  <button type="button" id="menu-btn" class="menu-btn" aria-expanded="false" aria-controls="menu-panel" aria-label="메뉴 열기">
+    <span class="menu-btn-bar" aria-hidden="true"></span>
+    <span class="menu-btn-bar" aria-hidden="true"></span>
+    <span class="menu-btn-bar" aria-hidden="true"></span>
+  </button>
+  <aside id="menu-panel" class="menu-panel" hidden>
+    <div class="menu-head">
+      <h1>행정동 배송권역</h1>
+      <button type="button" id="menu-close" class="menu-close" aria-label="메뉴 닫기">닫기</button>
     </div>
-    <div class="actions">
+    <label class="opacity-row" for="fill-opacity">
+      <span class="opacity-label">투명도</span>
+      <input id="fill-opacity" type="range" min="0" max="100" step="1" value="32" aria-valuemin="0" aria-valuemax="100" aria-valuenow="32">
+      <span id="fill-opacity-value" class="opacity-value">32%</span>
+    </label>
+    <div class="menu-actions">
       <button type="button" id="fit-btn">전체</button>
-      <button type="button" id="legend-btn" aria-expanded="true" aria-controls="legend">범례</button>
     </div>
-  </div>
-  <aside id="legend" class="legend" data-open="true">
-    <h2>행정동</h2>
-    <ul id="legend-list"></ul>
+    <div class="draw-launch">
+      <button id="draw-btn" type="button" aria-pressed="false">그리기</button>
+      <button id="draw-hide" type="button" hidden aria-pressed="false">숨기기</button>
+      <button id="draw-export-fab" type="button" hidden>내보내기</button>
+    </div>
+    <section id="legend" class="legend">
+      <h2>행정동</h2>
+      <ul id="legend-list"></ul>
+    </section>
+    <details class="usage">
+      <summary>사용법</summary>
+      <ol>
+        <li><strong>구역 그리기</strong> 메뉴에서 그리기를 누른 뒤 지도를 눌러 꼭짓점을 찍습니다. 잘못 찍으면 되돌리기, 3개 이상이면 완료를 누르면 저장됩니다.</li>
+        <li><strong>이름·색·삭제</strong> 다 그린 구역을 지도에서 누르면 이름 입력, 6가지 색 변경, 지우기, 내보내기를 할 수 있습니다.</li>
+        <li><strong>배경 행정동 보기</strong> 숨기기/보이기로 그린 구역을 잠시 가릴 수 있고, 투명도 슬라이더로 행정동 색 진하기를 조절합니다.</li>
+        <li><strong>저장</strong> 그린 구역과 투명도는 본인 기기(브라우저)에만 저장되어 다른 기사 화면에는 보이지 않습니다.</li>
+      </ol>
+    </details>
   </aside>
   <div id="map-tools" class="map-tools">
     <div id="draw-panel" class="draw-panel" hidden>
@@ -51,12 +71,8 @@
         <button id="draw-done" type="button" hidden>완료</button>
         <button id="draw-delete" type="button" hidden>지우기</button>
         <button id="draw-export" type="button" hidden>내보내기</button>
+        <button id="draw-stop" type="button" hidden>그리기 종료</button>
       </div>
-    </div>
-    <div class="draw-launch">
-      <button id="draw-btn" type="button" aria-pressed="false">그리기</button>
-      <button id="draw-hide" type="button" hidden aria-pressed="false">숨기기</button>
-      <button id="draw-export-fab" type="button" hidden>내보내기</button>
     </div>
     <p id="draw-toast" class="draw-toast" hidden></p>
   </div>
