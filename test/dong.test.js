@@ -15,6 +15,8 @@ import {
   clampFillOpacity,
   collectBounds,
   districtsFromGeoJSON,
+  drawnHideButtonLabel,
+  drawnZonesAreHidden,
   fillOpacityPercent,
   loadDongDrawnPolygons,
   loadDongFillOpacity,
@@ -26,6 +28,7 @@ import {
   saveDongFillOpacity,
   serializeDongDrawnPolygons,
   shortDongName,
+  shouldSelectDrawnZone,
   zoneColorStyle,
 } from "../js/dong.js";
 import {
@@ -378,4 +381,67 @@ test("selected dong zones can change color without breaking old saved drawings",
   assert.equal(storage.get(DRAWN_POLYGONS_KEY), timelineSaved);
   assert.equal(loadDrawnPolygons(store).polygons[0].name, "타임라인");
   assert.equal(loadDrawnPolygons(store).polygons[0].color, undefined);
+});
+
+test("drawn dong zones can hide so the administrative districts stay visible", async () => {
+  const html = await readFile(path.join(root, "dong.html"), "utf8");
+  const js = await readFile(path.join(root, "js/dong.js"), "utf8");
+  const css = await readFile(path.join(root, "css/dong.css"), "utf8");
+  const timeline = await readFile(path.join(root, "js/timeline.js"), "utf8");
+
+  assert.match(html, /id="draw-hide"/);
+  assert.match(html, />숨기기</);
+  assert.match(html, /id="draw-btn"/);
+  assert.match(html, /id="draw-export-fab"/);
+  assert.match(js, /toggleDrawnVisibility/);
+  assert.match(js, /drawnZonesAreHidden/);
+  assert.match(js, /shouldSelectDrawnZone/);
+  assert.match(js, /draw\.zonesHidden = false/);
+  assert.match(js, /hidden \? \[\] : draw\.polygons/);
+  assert.match(css, /#draw-hide/);
+  assert.match(css, /#draw-hide\[aria-pressed="true"\]/);
+  assert.doesNotMatch(html, /TIMELINE_PASSWORD|password|비밀번호/);
+  assert.doesNotMatch(js, /saveDrawnPolygons\(|loadDrawnPolygons\(/);
+  assert.doesNotMatch(timeline, /dong-drawn-polygons|draw-hide|zonesHidden/);
+
+  assert.equal(drawnHideButtonLabel(false), "숨기기");
+  assert.equal(drawnHideButtonLabel(true), "보이기");
+  assert.equal(drawnZonesAreHidden(true, 1), true);
+  assert.equal(drawnZonesAreHidden(true, 0), false);
+  assert.equal(drawnZonesAreHidden(false, 2), false);
+  assert.equal(shouldSelectDrawnZone(false, false), true);
+  assert.equal(shouldSelectDrawnZone(true, false), false);
+  assert.equal(shouldSelectDrawnZone(false, true), false);
+
+  const ring = [
+    [37.25, 127.05],
+    [37.25, 127.06],
+    [37.26, 127.055],
+  ];
+  const storage = new Map();
+  const store = {
+    getItem: (key) => storage.get(key) ?? null,
+    setItem: (key, value) => storage.set(key, value),
+  };
+  const saved = serializeDongDrawnPolygons([
+    { id: "z-hide", name: "매탄 구역", color: "#1D4ED8", ring },
+  ]);
+  store.setItem(DONG_DRAWN_POLYGONS_KEY, saved);
+  assert.equal(saveDongDrawnPolygons(parseDongDrawnPolygons(saved).polygons, [], store), true);
+  const afterHideWrite = storage.get(DONG_DRAWN_POLYGONS_KEY);
+  assert.equal(afterHideWrite.includes("zonesHidden"), false);
+  assert.equal(afterHideWrite.includes("숨기기"), false);
+  const loaded = loadDongDrawnPolygons(store);
+  assert.equal(loaded.polygons.length, 1);
+  assert.equal(loaded.polygons[0].name, "매탄 구역");
+  assert.equal(loaded.polygons[0].color, "#1D4ED8");
+  assert.deepEqual(loaded.polygons[0].ring, ring);
+
+  const timelineBefore = storage.get(DRAWN_POLYGONS_KEY);
+  assert.equal(saveDrawnPolygons([{ id: "t1", name: "타임라인", ring }], [], store), true);
+  const timelineSaved = storage.get(DRAWN_POLYGONS_KEY);
+  assert.notEqual(timelineSaved, timelineBefore);
+  assert.equal(saveDongDrawnPolygons(loaded.polygons, [], store), true);
+  assert.equal(storage.get(DRAWN_POLYGONS_KEY), timelineSaved);
+  assert.equal(loadDrawnPolygons(store).polygons[0].name, "타임라인");
 });

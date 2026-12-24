@@ -312,6 +312,7 @@ body {
 }
 
 #draw-btn,
+#draw-hide,
 #draw-export-fab,
 #draw-undo,
 #draw-done,
@@ -330,6 +331,7 @@ body {
 }
 
 #draw-btn[aria-pressed="true"],
+#draw-hide[aria-pressed="true"],
 #draw-done {
   background: var(--dark);
   color: #fff;
@@ -422,6 +424,7 @@ body {
   .draw-color-label { margin-top: 0; }
   .draw-colors { gap: 6px; }
   #draw-btn,
+  #draw-hide,
   #draw-export-fab,
   #draw-undo,
   #draw-done,
