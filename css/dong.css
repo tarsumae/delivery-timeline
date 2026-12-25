@@ -398,6 +398,7 @@ button {
 #draw-export-fab,
 #draw-undo,
 #draw-done,
+#draw-label-pos,
 #draw-delete,
 #draw-export,
 #draw-stop {
@@ -415,10 +416,15 @@ button {
 
 #draw-btn[aria-pressed="true"],
 #draw-hide[aria-pressed="true"],
+#draw-label-pos[aria-pressed="true"],
 #draw-done {
   background: var(--dark);
   color: #fff;
   border-color: var(--dark);
+}
+
+body.is-placing-label #map {
+  cursor: crosshair;
 }
 
 #draw-done:disabled {
@@ -464,6 +470,26 @@ button {
   pointer-events: none;
 }
 
+.zone-label.is-movable {
+  pointer-events: auto;
+  cursor: grab;
+  padding: 2px 8px;
+  border-radius: 10px;
+  background: rgba(255, 252, 248, 0.42);
+  box-shadow: 0 0 0 1.5px rgba(15, 23, 42, 0.22);
+  touch-action: none;
+}
+
+.zone-label.is-movable:active,
+.zone-label.is-placing {
+  cursor: grabbing;
+}
+
+.zone-label.is-placing {
+  background: rgba(255, 252, 248, 0.7);
+  box-shadow: 0 0 0 2px rgba(15, 118, 110, 0.55);
+}
+
 @media (max-width: 720px) {
   .menu-panel {
     width: min(280px, 50vw);
@@ -504,6 +530,7 @@ button {
   #draw-export-fab,
   #draw-undo,
   #draw-done,
+  #draw-label-pos,
   #draw-delete,
   #draw-export,
   #draw-stop {
