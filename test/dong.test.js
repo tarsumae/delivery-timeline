@@ -10,14 +10,20 @@ import {
   DISTRICT_STYLE,
   DONG_DRAWN_POLYGONS_KEY,
   DONG_FILL_OPACITY_KEY,
+  FILL_OPACITY_STEP_PERCENT,
+  MAX_FILL_OPACITY_PERCENT,
+  MIN_FILL_OPACITY_PERCENT,
   ZONE_COLORS,
   applyDistrictFillOpacity,
+  canDecreaseFillOpacity,
+  canIncreaseFillOpacity,
   clampFillOpacity,
   collectBounds,
   districtsFromGeoJSON,
   drawnHideButtonLabel,
   drawnZonesAreHidden,
   fillOpacityPercent,
+  stepFillOpacity,
   loadDongDrawnPolygons,
   loadDongFillOpacity,
   canMoveZoneLabel,
@@ -239,25 +245,53 @@ test("dong fill opacity defaults to 0.32, persists, and updates every district s
   const css = await readFile(path.join(root, "css/dong.css"), "utf8");
   assert.match(html, /<title>행정동 배송권역<\/title>/);
   assert.match(html, /id="fill-opacity"/);
-  assert.match(html, /type="range"/);
-  assert.match(html, /value="32"/);
+  assert.match(html, /id="fill-opacity-down"/);
+  assert.match(html, /id="fill-opacity-up"/);
+  assert.match(html, />−</);
+  assert.match(html, />\+</);
+  assert.match(html, />32%</);
   assert.match(html, />투명도</);
   assert.match(html, /id="fill-opacity-value"/);
   assert.match(html, /id="menu-panel"/);
+  assert.doesNotMatch(html, /type="range"/);
+  assert.doesNotMatch(html, /투명도 슬라이더/);
   assert.doesNotMatch(html, /행정동 경계/);
   assert.match(js, /DEFAULT_FILL_OPACITY = 0\.32/);
+  assert.match(js, /FILL_OPACITY_STEP_PERCENT = 5/);
   assert.match(js, /fillOpacity: opacity/);
   assert.match(js, /applyDistrictFillOpacity/);
-  assert.match(css, /#fill-opacity/);
+  assert.match(js, /stepFillOpacity/);
+  assert.match(js, /fill-opacity-down/);
+  assert.match(js, /fill-opacity-up/);
+  assert.doesNotMatch(js, /type="range"|slider\.value/);
   assert.match(css, /\.opacity-row/);
+  assert.match(css, /\.opacity-stepper/);
+  assert.match(css, /\.opacity-step/);
+  assert.match(css, /width: max-content/);
   assert.match(css, /min-height: 44px/);
   assert.match(css, /width: min\(300px, 50vw\)/);
   assert.match(css, /width: 50vw/);
+  assert.doesNotMatch(css, /input\[type="range"\]|#fill-opacity \{[^}]*width: 100%/);
   assert.equal(DEFAULT_FILL_OPACITY, 0.32);
+  assert.equal(FILL_OPACITY_STEP_PERCENT, 5);
+  assert.equal(MIN_FILL_OPACITY_PERCENT, 0);
+  assert.equal(MAX_FILL_OPACITY_PERCENT, 100);
   assert.equal(clampFillOpacity("nope"), 0.32);
   assert.equal(clampFillOpacity(-1), 0);
   assert.equal(clampFillOpacity(2), 1);
   assert.equal(fillOpacityPercent(0.32), 32);
+  assert.equal(stepFillOpacity(0.32, 1), 0.35);
+  assert.equal(stepFillOpacity(0.32, -1), 0.3);
+  assert.equal(stepFillOpacity(0.3, 1), 0.35);
+  assert.equal(stepFillOpacity(0.3, -1), 0.25);
+  assert.equal(stepFillOpacity(0.02, -1), 0);
+  assert.equal(stepFillOpacity(0.98, 1), 1);
+  assert.equal(stepFillOpacity(0, -1), 0);
+  assert.equal(stepFillOpacity(1, 1), 1);
+  assert.equal(canDecreaseFillOpacity(0), false);
+  assert.equal(canDecreaseFillOpacity(0.32), true);
+  assert.equal(canIncreaseFillOpacity(1), false);
+  assert.equal(canIncreaseFillOpacity(0.32), true);
 
   const storage = new Map();
   const store = {
@@ -268,8 +302,11 @@ test("dong fill opacity defaults to 0.32, persists, and updates every district s
   assert.equal(saveDongFillOpacity(0.18, store), true);
   assert.equal(storage.get(DONG_FILL_OPACITY_KEY), "0.18");
   assert.equal(loadDongFillOpacity(store), 0.18);
+  assert.equal(saveDongFillOpacity(stepFillOpacity(0.32, 1), store), true);
+  assert.equal(storage.get(DONG_FILL_OPACITY_KEY), "0.35");
+  assert.equal(loadDongFillOpacity(store), 0.35);
   assert.equal(saveDongDrawnPolygons([{ id: "d1", name: "매탄", ring: [[37.25, 127.05], [37.25, 127.06], [37.26, 127.055]] }], [], store), true);
-  assert.equal(loadDongFillOpacity(store), 0.18);
+  assert.equal(loadDongFillOpacity(store), 0.35);
 
   const seen = [];
   const shapes = [
@@ -499,7 +536,8 @@ test("dong map keeps every control inside a closed hamburger menu", async () => 
   assert.match(html, /다 그린 구역을 지도에서 누르면 이름 입력, 6가지 색 변경, 지우기, 내보내기/);
   assert.match(html, /이름 라벨을 끌어 옮기거나/);
   assert.match(html, /이름 위치<\/strong>를 누르고 지도를 한 번 누르면/);
-  assert.match(html, /숨기기\/보이기로 그린 구역을 잠시 가릴 수 있고, 투명도 슬라이더/);
+  assert.match(html, /숨기기\/보이기로 그린 구역을 잠시 가릴 수 있고, − \/ \+ 버튼으로 행정동 색 진하기를 5%씩 조절합니다/);
+  assert.doesNotMatch(html, /투명도 슬라이더/);
   assert.match(html, /링크 복사<\/strong>로 폰에서 바로 열 수 있습니다/);
   assert.match(html, /내보내기<\/strong>한 JSON을 다른 기기에서 <strong>가져오기<\/strong>/);
   assert.match(html, /그린 구역과 투명도는 본인 기기\(브라우저\)에 저장됩니다/);
