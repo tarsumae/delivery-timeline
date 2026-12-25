@@ -11,6 +11,11 @@
 </head>
 <body>
   <div id="map"></div>
+  <div id="share-banner" class="share-banner" hidden>
+    <p class="share-banner-text">공유된 구역 보는 중</p>
+    <button type="button" id="share-save">이 기기에 저장</button>
+    <button type="button" id="share-restore">내 구역 보기</button>
+  </div>
   <button type="button" id="menu-btn" class="menu-btn" aria-expanded="false" aria-controls="menu-panel" aria-label="메뉴 열기">
     <span class="menu-btn-bar" aria-hidden="true"></span>
     <span class="menu-btn-bar" aria-hidden="true"></span>
@@ -32,7 +37,10 @@
     <div class="draw-launch">
       <button id="draw-btn" type="button" aria-pressed="false">그리기</button>
       <button id="draw-hide" type="button" hidden aria-pressed="false">숨기기</button>
+      <button id="draw-share-fab" type="button" hidden>링크 복사</button>
       <button id="draw-export-fab" type="button" hidden>내보내기</button>
+      <button id="draw-import-fab" type="button">가져오기</button>
+      <input id="draw-import-file" type="file" accept="application/json,.json" hidden>
     </div>
     <section id="legend" class="legend">
       <h2>행정동</h2>
@@ -44,7 +52,8 @@
         <li><strong>구역 그리기</strong> 메뉴에서 그리기를 누른 뒤 지도를 눌러 꼭짓점을 찍습니다. 잘못 찍으면 되돌리기, 3개 이상이면 완료를 누르면 저장됩니다.</li>
         <li><strong>이름·색·삭제</strong> 다 그린 구역을 지도에서 누르면 이름 입력, 6가지 색 변경, 지우기, 내보내기를 할 수 있습니다. 이름이 있는 구역을 고른 뒤 이름 라벨을 끌어 옮기거나, <strong>이름 위치</strong>를 누르고 지도를 한 번 누르면 원하는 자리에 둘 수 있습니다.</li>
         <li><strong>배경 행정동 보기</strong> 숨기기/보이기로 그린 구역을 잠시 가릴 수 있고, 투명도 슬라이더로 행정동 색 진하기를 조절합니다.</li>
-        <li><strong>저장</strong> 그린 구역과 투명도는 본인 기기(브라우저)에만 저장되어 다른 기사 화면에는 보이지 않습니다.</li>
+        <li><strong>다른 기기로 옮기기</strong> PC에서 그린 구역은 <strong>링크 복사</strong>로 폰에서 바로 열 수 있습니다. 링크가 너무 길거나 백업이 필요하면 <strong>내보내기</strong>한 JSON을 다른 기기에서 <strong>가져오기</strong>하면 됩니다.</li>
+        <li><strong>저장</strong> 그린 구역과 투명도는 본인 기기(브라우저)에 저장됩니다. 링크를 복사해 보내면 그 링크를 연 사람 화면에 그린 구역이 보입니다.</li>
       </ol>
     </details>
   </aside>
@@ -71,6 +80,7 @@
         <button id="draw-done" type="button" hidden>완료</button>
         <button id="draw-label-pos" type="button" hidden aria-pressed="false">이름 위치</button>
         <button id="draw-delete" type="button" hidden>지우기</button>
+        <button id="draw-share" type="button" hidden>링크 복사</button>
         <button id="draw-export" type="button" hidden>내보내기</button>
         <button id="draw-stop" type="button" hidden>그리기 종료</button>
       </div>

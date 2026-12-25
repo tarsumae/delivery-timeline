@@ -41,6 +41,50 @@ button {
   height: 100%;
 }
 
+.share-banner {
+  position: absolute;
+  top: calc(8px + env(safe-area-inset-top));
+  left: calc(60px + env(safe-area-inset-left));
+  right: calc(8px + env(safe-area-inset-right));
+  z-index: 7;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  max-width: min(420px, calc(100vw - 76px));
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: rgba(255, 252, 248, 0.96);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.16);
+}
+
+.share-banner-text {
+  flex: 1 1 100%;
+  margin: 0 4px;
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--ink);
+}
+
+.share-banner button {
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid #DDD6CC;
+  background: #fff;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+#share-save {
+  background: var(--dark);
+  color: #fff;
+  border-color: var(--dark);
+}
+
 .menu-btn {
   position: absolute;
   top: calc(8px + env(safe-area-inset-top));
@@ -395,11 +439,14 @@ button {
 
 #draw-btn,
 #draw-hide,
+#draw-share-fab,
 #draw-export-fab,
+#draw-import-fab,
 #draw-undo,
 #draw-done,
 #draw-label-pos,
 #draw-delete,
+#draw-share,
 #draw-export,
 #draw-stop {
   min-height: 44px;
@@ -491,6 +538,10 @@ body.is-placing-label #map {
 }
 
 @media (max-width: 720px) {
+  .share-banner {
+    left: calc(56px + env(safe-area-inset-left));
+    max-width: none;
+  }
   .menu-panel {
     width: min(280px, 50vw);
   }
@@ -525,13 +576,20 @@ body.is-placing-label #map {
   .usage li { font-size: 11px; }
   .draw-panel { padding: 6px; }
   .draw-colors { gap: 6px; }
+  .share-banner {
+    max-width: none;
+  }
+  .share-banner-text { font-size: 12px; }
   #draw-btn,
   #draw-hide,
+  #draw-share-fab,
   #draw-export-fab,
+  #draw-import-fab,
   #draw-undo,
   #draw-done,
   #draw-label-pos,
   #draw-delete,
+  #draw-share,
   #draw-export,
   #draw-stop {
     padding: 0 10px;

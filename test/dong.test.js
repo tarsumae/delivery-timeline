@@ -34,6 +34,17 @@ import {
   shouldSelectDrawnZone,
   zoneColorStyle,
   zoneLabelPoint,
+  DONG_SHARE_COPY_TOAST,
+  buildDongShareUrl,
+  compactDongSharePayload,
+  decodeDongShareHash,
+  dongShareOpenPlan,
+  dongSharePolygonsEqual,
+  encodeDongShareHash,
+  polygonsFromDongSharePayload,
+  readDongShareHash,
+  roundDongShareCoord,
+  serializeDongSharePayload,
 } from "../js/dong.js";
 import {
   DRAWN_POLYGONS_KEY,
@@ -486,7 +497,9 @@ test("dong map keeps every control inside a closed hamburger menu", async () => 
   assert.match(html, /이름 라벨을 끌어 옮기거나/);
   assert.match(html, /이름 위치<\/strong>를 누르고 지도를 한 번 누르면/);
   assert.match(html, /숨기기\/보이기로 그린 구역을 잠시 가릴 수 있고, 투명도 슬라이더/);
-  assert.match(html, /본인 기기\(브라우저\)에만 저장되어 다른 기사 화면에는 보이지 않습니다/);
+  assert.match(html, /링크 복사<\/strong>로 폰에서 바로 열 수 있습니다/);
+  assert.match(html, /내보내기<\/strong>한 JSON을 다른 기기에서 <strong>가져오기<\/strong>/);
+  assert.match(html, /그린 구역과 투명도는 본인 기기\(브라우저\)에 저장됩니다/);
   assert.doesNotMatch(html, /id="legend-btn"/);
   assert.doesNotMatch(html, /class="topbar"/);
   assert.doesNotMatch(html, /TIMELINE_PASSWORD|password|비밀번호/);
@@ -621,4 +634,151 @@ test("named dong zones can move the label and keep that position after reload", 
   assert.equal(storage.get(DRAWN_POLYGONS_KEY), timelineSaved);
   assert.equal(loadDrawnPolygons(store).polygons[0].name, "타임라인");
   assert.equal(loadDrawnPolygons(store).polygons[0].labelPos, undefined);
+});
+
+test("dong zones can be copied as a compressed share link and imported from JSON", async () => {
+  const html = await readFile(path.join(root, "dong.html"), "utf8");
+  const js = await readFile(path.join(root, "js/dong.js"), "utf8");
+  const css = await readFile(path.join(root, "css/dong.css"), "utf8");
+  const timeline = await readFile(path.join(root, "js/timeline.js"), "utf8");
+  const index = await readFile(path.join(root, "index.html"), "utf8");
+
+  assert.match(html, /id="draw-share-fab"/);
+  assert.match(html, /id="draw-share"/);
+  assert.match(html, />링크 복사</);
+  assert.match(html, /id="draw-import-fab"/);
+  assert.match(html, />가져오기</);
+  assert.match(html, /id="draw-import-file"/);
+  assert.match(html, /id="share-banner"/);
+  assert.match(html, /공유된 구역 보는 중/);
+  assert.match(html, /id="share-save"/);
+  assert.match(html, />이 기기에 저장</);
+  assert.match(html, /id="share-restore"/);
+  assert.match(html, />내 구역 보기</);
+  assert.match(html, /id="share-banner" class="share-banner" hidden/);
+  assert.match(js, /CompressionStream\("deflate-raw"\)/);
+  assert.match(js, /DecompressionStream\("deflate-raw"\)/);
+  assert.match(js, /encodeDongShareHash/);
+  assert.match(js, /decodeDongShareHash/);
+  assert.match(js, /copyShareLink/);
+  assert.match(js, /importDrawnFile/);
+  assert.match(js, /applyIncomingDongShare/);
+  assert.match(js, /sharePreview\.active/);
+  assert.match(js, /DONG_SHARE_COPY_TOAST/);
+  assert.match(js, /execCommand\("copy"\)/);
+  assert.match(css, /\.share-banner/);
+  assert.match(css, /#draw-share-fab/);
+  assert.match(css, /#draw-import-fab/);
+  assert.match(css, /#draw-share/);
+  assert.doesNotMatch(html, /TIMELINE_PASSWORD|password|비밀번호/);
+  assert.doesNotMatch(timeline, /encodeDongShareHash|dong-drawn-polygons|draw-share/);
+  assert.doesNotMatch(index, /draw-share|share-banner|가져오기/);
+  assert.equal(DONG_SHARE_COPY_TOAST, "링크를 복사했어요. 폴드5에서 열면 그린 구역이 그대로 보여요.");
+
+  assert.equal(roundDongShareCoord(37.1234567), 37.12346);
+  assert.equal(roundDongShareCoord("127.050004"), 127.05);
+
+  const ring = [
+    [37.25123456, 127.05123456],
+    [37.25123456, 127.06123456],
+    [37.26123456, 127.05623456],
+  ];
+  const polygons = [
+    {
+      id: "z-share",
+      name: "매탄 구역",
+      color: "#1D4ED8",
+      ring,
+      labelPos: [37.25555555, 127.05555555],
+    },
+    {
+      id: "z-plain",
+      name: "원천",
+      color: "#9F1239",
+      ring: [
+        [37.27, 127.04],
+        [37.27, 127.05],
+        [37.28, 127.045],
+      ],
+    },
+  ];
+  const compact = compactDongSharePayload(polygons);
+  assert.equal(compact.v, 1);
+  assert.equal(compact.z.length, 2);
+  assert.equal(compact.z[0][0], "매탄 구역");
+  assert.equal(compact.z[0][1], 1);
+  assert.deepEqual(compact.z[0][2][0], [37.25123, 127.05123]);
+  assert.deepEqual(compact.z[0][3], [37.25556, 127.05556]);
+  assert.equal(compact.z[1][3], undefined);
+  assert.doesNotMatch(serializeDongSharePayload(polygons), /z-share|labelPos/);
+
+  const compressed = await encodeDongShareHash(polygons);
+  const raw = await encodeDongShareHash(polygons, { compress: false });
+  assert.match(compressed, /^z=d\./);
+  assert.match(raw, /^z=r\./);
+  assert.ok(compressed.length < raw.length);
+  assert.equal(readDongShareHash(`#${compressed}`), compressed.slice(2));
+
+  const decoded = await decodeDongShareHash(`#${compressed}`);
+  assert.equal(decoded.length, 2);
+  assert.equal(decoded[0].name, "매탄 구역");
+  assert.equal(decoded[0].color, "#1D4ED8");
+  assert.deepEqual(decoded[0].ring[0], [37.25123, 127.05123]);
+  assert.deepEqual(decoded[0].labelPos, [37.25556, 127.05556]);
+  assert.equal(decoded[1].name, "원천");
+  assert.equal(decoded[1].color, "#9F1239");
+  assert.equal(decoded[1].labelPos, undefined);
+  assert.equal(dongSharePolygonsEqual(polygons, decoded), true);
+
+  const decodedRaw = await decodeDongShareHash(raw);
+  assert.equal(decodedRaw[0].name, "매탄 구역");
+  assert.deepEqual(decodedRaw[0].labelPos, [37.25556, 127.05556]);
+  assert.deepEqual(await decodeDongShareHash("#z=broken"), []);
+  assert.deepEqual(await decodeDongShareHash(""), []);
+
+  const shareUrl = buildDongShareUrl(
+    "https://tarsumae.github.io/delivery-timeline/dong.html#old",
+    compressed
+  );
+  assert.equal(shareUrl, `https://tarsumae.github.io/delivery-timeline/dong.html#${compressed}`);
+
+  const emptyPlan = dongShareOpenPlan([], decoded);
+  assert.equal(emptyPlan.mode, "shared-saved");
+  assert.equal(emptyPlan.save, true);
+  assert.equal(emptyPlan.banner, false);
+
+  const samePlan = dongShareOpenPlan(polygons, decoded);
+  assert.equal(samePlan.mode, "shared-same");
+  assert.equal(samePlan.banner, false);
+
+  const conflictPlan = dongShareOpenPlan(
+    [{ id: "local", name: "내 구역", color: "#0F766E", ring }],
+    decoded
+  );
+  assert.equal(conflictPlan.mode, "shared-preview");
+  assert.equal(conflictPlan.save, false);
+  assert.equal(conflictPlan.banner, true);
+
+  const exported = serializeDongDrawnPolygons(polygons);
+  const imported = parseDongDrawnPolygons(exported).polygons;
+  assert.equal(imported.length, 2);
+  assert.equal(imported[0].name, "매탄 구역");
+  assert.equal(imported[0].color, "#1D4ED8");
+  assert.deepEqual(imported[0].labelPos, [37.25555555, 127.05555555]);
+  assert.equal(polygonsFromDongSharePayload(JSON.parse(exported)).length, 2);
+
+  const storage = new Map();
+  const store = {
+    getItem: (key) => storage.get(key) ?? null,
+    setItem: (key, value) => storage.set(key, value),
+  };
+  assert.equal(saveDongDrawnPolygons(decoded, [], store), true);
+  const loaded = loadDongDrawnPolygons(store);
+  assert.equal(loaded.polygons[0].name, "매탄 구역");
+  assert.equal(loaded.polygons[0].color, "#1D4ED8");
+  assert.deepEqual(loaded.polygons[0].labelPos, [37.25556, 127.05556]);
+  assert.equal(saveDrawnPolygons([{ id: "t1", name: "타임라인", ring }], [], store), true);
+  const timelineSaved = storage.get(DRAWN_POLYGONS_KEY);
+  assert.equal(saveDongDrawnPolygons(imported, [], store), true);
+  assert.equal(storage.get(DRAWN_POLYGONS_KEY), timelineSaved);
 });

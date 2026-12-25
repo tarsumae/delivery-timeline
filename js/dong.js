@@ -309,6 +309,209 @@ export function saveDongDrawnPolygons(polygons, draft = [], storage) {
   }
 }
 
+export const DONG_SHARE_COORD_DIGITS = 5;
+export const DONG_SHARE_HASH_PREFIX = "z=";
+export const DONG_SHARE_COPY_TOAST = "링크를 복사했어요. 폴드5에서 열면 그린 구역이 그대로 보여요.";
+
+export function roundDongShareCoord(value) {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return null;
+  const factor = 10 ** DONG_SHARE_COORD_DIGITS;
+  return Math.round(n * factor) / factor;
+}
+
+function roundDongSharePoint(point) {
+  if (!Array.isArray(point) || point.length < 2) return null;
+  const lat = roundDongShareCoord(point[0]);
+  const lon = roundDongShareCoord(point[1]);
+  if (lat == null || lon == null) return null;
+  return [lat, lon];
+}
+
+export function compactDongSharePayload(polygons) {
+  const zones = [];
+  for (const item of polygons || []) {
+    const ring = openDrawnRing(item && item.ring)
+      .map(roundDongSharePoint)
+      .filter(Boolean);
+    if (ring.length < 3) continue;
+    const color = normalizeZoneColor(item && item.color);
+    const colorIndex = Math.max(0, ZONE_COLORS.findIndex((entry) => entry.color === color));
+    const row = [String((item && item.name) || "").trim().slice(0, 40), colorIndex, ring];
+    const labelPos = normalizeLabelPos(item && item.labelPos);
+    const roundedLabel = labelPos ? roundDongSharePoint(labelPos) : null;
+    if (roundedLabel) row.push(roundedLabel);
+    zones.push(row);
+  }
+  return { v: 1, z: zones };
+}
+
+export function serializeDongSharePayload(polygons) {
+  return JSON.stringify(compactDongSharePayload(polygons));
+}
+
+export function polygonsFromDongSharePayload(data) {
+  let payload = data;
+  if (typeof data === "string") {
+    const text = data.trim();
+    if (!text) return [];
+    try {
+      payload = JSON.parse(text);
+    } catch (err) {
+      return [];
+    }
+  }
+  if (!payload || typeof payload !== "object") return [];
+  if (Array.isArray(payload.polygons) || Array.isArray(payload)) {
+    return parseDongDrawnPolygons(payload).polygons;
+  }
+  const rows = Array.isArray(payload.z) ? payload.z : [];
+  const polygons = [];
+  for (const row of rows) {
+    if (!Array.isArray(row) || row.length < 3) continue;
+    const ring = openDrawnRing(Array.isArray(row[2]) ? row[2] : [])
+      .map(roundDongSharePoint)
+      .filter(Boolean);
+    if (ring.length < 3) continue;
+    const colorIndex = Number(row[1]);
+    const color = ZONE_COLORS[colorIndex] ? ZONE_COLORS[colorIndex].color : DEFAULT_ZONE_COLOR;
+    const polygon = {
+      id: makeDrawnId(),
+      name: String(row[0] || "").trim().slice(0, 40),
+      color,
+      ring,
+    };
+    const labelPos = normalizeLabelPos(row[3]);
+    const roundedLabel = labelPos ? roundDongSharePoint(labelPos) : null;
+    if (roundedLabel) polygon.labelPos = roundedLabel;
+    polygons.push(polygon);
+  }
+  return polygons;
+}
+
+export function bytesToBase64Url(bytes) {
+  const list = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes || []);
+  let binary = "";
+  for (let i = 0; i < list.length; i += 1) binary += String.fromCharCode(list[i]);
+  const base64 = typeof btoa === "function"
+    ? btoa(binary)
+    : Buffer.from(list).toString("base64");
+  return base64.replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+}
+
+export function base64UrlToBytes(text) {
+  const raw = String(text || "").replace(/-/g, "+").replace(/_/g, "/");
+  if (!raw) return new Uint8Array();
+  const padded = raw + "=".repeat((4 - (raw.length % 4)) % 4);
+  const binary = typeof atob === "function"
+    ? atob(padded)
+    : Buffer.from(padded, "base64").toString("binary");
+  const out = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) out[i] = binary.charCodeAt(i);
+  return out;
+}
+
+async function transformBytes(bytes, stream) {
+  const blob = new Blob([bytes]);
+  const piped = blob.stream().pipeThrough(stream);
+  return new Uint8Array(await new Response(piped).arrayBuffer());
+}
+
+export async function deflateDongShareBytes(bytes) {
+  if (typeof CompressionStream !== "function") return null;
+  try {
+    return await transformBytes(bytes, new CompressionStream("deflate-raw"));
+  } catch (err) {
+    return null;
+  }
+}
+
+export async function inflateDongShareBytes(bytes) {
+  if (typeof DecompressionStream !== "function") return null;
+  try {
+    return await transformBytes(bytes, new DecompressionStream("deflate-raw"));
+  } catch (err) {
+    return null;
+  }
+}
+
+export async function encodeDongShareHash(polygons, options = {}) {
+  const json = serializeDongSharePayload(polygons);
+  const bytes = new TextEncoder().encode(json);
+  const allowCompress = options.compress !== false;
+  if (allowCompress) {
+    const packed = await deflateDongShareBytes(bytes);
+    if (packed && packed.length) {
+      return `${DONG_SHARE_HASH_PREFIX}d.${bytesToBase64Url(packed)}`;
+    }
+  }
+  return `${DONG_SHARE_HASH_PREFIX}r.${bytesToBase64Url(bytes)}`;
+}
+
+export function readDongShareHash(hash) {
+  const text = String(hash || "").replace(/^#/, "").trim();
+  if (!text.startsWith(DONG_SHARE_HASH_PREFIX)) return null;
+  const body = text.slice(DONG_SHARE_HASH_PREFIX.length);
+  return body || null;
+}
+
+export async function decodeDongShareHash(hash) {
+  const body = readDongShareHash(hash);
+  if (!body) return [];
+  const dotted = body.indexOf(".");
+  const mode = dotted > 0 ? body.slice(0, dotted) : "r";
+  const encoded = dotted > 0 ? body.slice(dotted + 1) : body;
+  let bytes;
+  try {
+    bytes = base64UrlToBytes(encoded);
+  } catch (err) {
+    return [];
+  }
+  if (!bytes.length) return [];
+  let jsonBytes = bytes;
+  if (mode === "d") {
+    const inflated = await inflateDongShareBytes(bytes);
+    if (!inflated) return [];
+    jsonBytes = inflated;
+  }
+  try {
+    return polygonsFromDongSharePayload(new TextDecoder().decode(jsonBytes));
+  } catch (err) {
+    return [];
+  }
+}
+
+export function buildDongShareUrl(pageHref, hash) {
+  const url = new URL(String(pageHref || ""), "https://tarsumae.github.io/delivery-timeline/dong.html");
+  const body = String(hash || "").replace(/^#/, "");
+  url.hash = body;
+  return url.toString();
+}
+
+export function dongSharePolygonsEqual(left, right) {
+  return serializeDongSharePayload(left) === serializeDongSharePayload(right);
+}
+
+export function dongShareOpenPlan(localPolygons, sharedPolygons) {
+  const local = localPolygons || [];
+  const shared = sharedPolygons || [];
+  if (!shared.length) {
+    return { mode: "local", polygons: local, save: false, banner: false };
+  }
+  if (!local.length) {
+    return { mode: "shared-saved", polygons: shared, save: true, banner: false };
+  }
+  if (dongSharePolygonsEqual(local, shared)) {
+    return { mode: "shared-same", polygons: shared, save: false, banner: false };
+  }
+  return { mode: "shared-preview", polygons: shared, save: false, banner: true };
+}
+
+export function cloneDongDrawnState(polygons, draft = []) {
+  const parsed = parseDongDrawnPolygons(serializeDongDrawnPolygons(polygons, draft));
+  return { polygons: parsed.polygons, draft: parsed.draft };
+}
+
 // Hide is a view-only switch. Saved polygons stay in localStorage.
 export function drawnZonesAreHidden(hidden, polygonCount) {
   return !!hidden && Number(polygonCount) > 0;
@@ -525,6 +728,12 @@ const draw = {
   toastTimer: 0,
 };
 
+const sharePreview = {
+  active: false,
+  localPolygons: [],
+  localDraft: [],
+};
+
 const drawnCtl = {
   map: null,
   shapes: [],
@@ -537,6 +746,7 @@ let pickedDrawn = false;
 let draggingLabel = false;
 
 function persistDraw() {
+  if (sharePreview.active) return;
   saveDongDrawnPolygons(draw.polygons, draw.draft);
 }
 
@@ -549,7 +759,7 @@ function eventLatLng(event) {
   return { lat, lon };
 }
 
-function showDrawToast(message) {
+function showDrawToast(message, duration = 2200) {
   const toast = document.getElementById("draw-toast");
   if (!toast) return;
   toast.textContent = message;
@@ -557,7 +767,12 @@ function showDrawToast(message) {
   clearTimeout(draw.toastTimer);
   draw.toastTimer = setTimeout(() => {
     toast.hidden = true;
-  }, 2200);
+  }, duration);
+}
+
+function syncShareBanner() {
+  const banner = document.getElementById("share-banner");
+  if (banner) banner.hidden = !sharePreview.active;
 }
 
 function syncDrawUi() {
@@ -573,6 +788,8 @@ function syncDrawUi() {
   const deleteBtn = document.getElementById("draw-delete");
   const exportBtn = document.getElementById("draw-export");
   const exportFab = document.getElementById("draw-export-fab");
+  const shareBtn = document.getElementById("draw-share");
+  const shareFab = document.getElementById("draw-share-fab");
   const drawBtn = document.getElementById("draw-btn");
   const hideBtn = document.getElementById("draw-hide");
   const stopBtn = document.getElementById("draw-stop");
@@ -615,6 +832,9 @@ function syncDrawUi() {
   }
   exportBtn.hidden = draw.polygons.length === 0 || !selected || draw.mode;
   exportFab.hidden = draw.polygons.length === 0 || !panel.hidden;
+  if (shareBtn) shareBtn.hidden = draw.polygons.length === 0 || !selected || draw.mode;
+  if (shareFab) shareFab.hidden = draw.polygons.length === 0 || !panel.hidden;
+  syncShareBanner();
   drawBtn.setAttribute("aria-pressed", draw.mode ? "true" : "false");
   if (hideBtn) {
     hideBtn.hidden = draw.polygons.length === 0;
@@ -768,6 +988,167 @@ async function exportDrawn() {
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
   showDrawToast(copied ? "구역 JSON을 복사하고 저장했습니다" : "구역 JSON 파일을 저장했습니다");
+}
+
+function copyTextWithTextarea(text) {
+  if (typeof document === "undefined") return false;
+  const area = document.createElement("textarea");
+  area.value = text;
+  area.setAttribute("readonly", "");
+  area.setAttribute("aria-hidden", "true");
+  area.style.position = "fixed";
+  area.style.top = "0";
+  area.style.left = "-9999px";
+  document.body.appendChild(area);
+  area.focus();
+  area.select();
+  area.setSelectionRange(0, text.length);
+  let copied = false;
+  try {
+    copied = document.execCommand("copy");
+  } catch (err) {
+    copied = false;
+  }
+  document.body.removeChild(area);
+  return copied;
+}
+
+async function copyTextToClipboard(text) {
+  if (typeof navigator !== "undefined" && navigator.clipboard && navigator.clipboard.writeText) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch (err) {
+      // Fall through to the textarea copy path when clipboard permission is blocked.
+    }
+  }
+  if (copyTextWithTextarea(text)) return true;
+  if (typeof window !== "undefined" && typeof window.prompt === "function") {
+    window.prompt("아래 링크를 복사하세요", text);
+  }
+  return false;
+}
+
+async function copyShareLink() {
+  if (!draw.polygons.length) {
+    showDrawToast("복사할 구역이 없습니다");
+    return;
+  }
+  try {
+    const hash = await encodeDongShareHash(draw.polygons);
+    const href = typeof location === "undefined" ? "" : location.href;
+    const url = buildDongShareUrl(href, hash);
+    const copied = await copyTextToClipboard(url);
+    setMenuOpen(false);
+    showDrawToast(
+      copied ? DONG_SHARE_COPY_TOAST : "링크를 복사하지 못했습니다. 안내에 나온 주소를 직접 복사해 주세요.",
+      copied ? 3600 : 2800
+    );
+  } catch (err) {
+    showDrawToast("링크를 만들지 못했습니다");
+  }
+}
+
+function applyImportedPolygons(polygons) {
+  sharePreview.active = false;
+  sharePreview.localPolygons = [];
+  sharePreview.localDraft = [];
+  draw.polygons = polygons;
+  draw.draft = [];
+  draw.mode = false;
+  draw.selectedId = null;
+  draw.zonesHidden = false;
+  draw.placingLabel = false;
+  persistDraw();
+  renderDrawn();
+}
+
+async function importDrawnFile(file) {
+  if (!file) return;
+  try {
+    const text = await file.text();
+    const polygons = parseDongDrawnPolygons(text).polygons;
+    if (!polygons.length) {
+      showDrawToast("가져올 구역이 없습니다");
+      return;
+    }
+    applyImportedPolygons(polygons);
+    setMenuOpen(false);
+    showDrawToast("가져온 구역을 저장했습니다");
+  } catch (err) {
+    showDrawToast("구역 파일을 읽지 못했습니다");
+  }
+}
+
+function clearDongShareHash() {
+  if (typeof location === "undefined" || typeof history === "undefined") return;
+  if (!readDongShareHash(location.hash)) return;
+  const next = `${location.pathname}${location.search}`;
+  history.replaceState(null, "", next);
+}
+
+function saveSharedZonesToDevice() {
+  if (!sharePreview.active) return;
+  sharePreview.active = false;
+  sharePreview.localPolygons = [];
+  sharePreview.localDraft = [];
+  persistDraw();
+  clearDongShareHash();
+  renderDrawn();
+  showDrawToast("공유된 구역을 이 기기에 저장했습니다");
+}
+
+function restoreLocalZonesFromShare() {
+  if (!sharePreview.active) return;
+  draw.polygons = sharePreview.localPolygons;
+  draw.draft = sharePreview.localDraft;
+  draw.mode = false;
+  draw.selectedId = null;
+  draw.zonesHidden = false;
+  draw.placingLabel = false;
+  sharePreview.active = false;
+  sharePreview.localPolygons = [];
+  sharePreview.localDraft = [];
+  persistDraw();
+  clearDongShareHash();
+  renderDrawn();
+}
+
+async function applyIncomingDongShare() {
+  if (typeof location === "undefined") return;
+  if (!readDongShareHash(location.hash)) return;
+  const shared = await decodeDongShareHash(location.hash);
+  if (!shared.length) {
+    showDrawToast("공유 링크를 읽지 못했습니다");
+    return;
+  }
+  if (!sharePreview.active) {
+    const stored = loadDongDrawnPolygons();
+    draw.polygons = stored.polygons || [];
+    draw.draft = stored.draft || [];
+  }
+  const localPolygons = sharePreview.active ? sharePreview.localPolygons : draw.polygons;
+  const localDraft = sharePreview.active ? sharePreview.localDraft : draw.draft;
+  const plan = dongShareOpenPlan(localPolygons, shared);
+  if (plan.mode === "local") return;
+  if (plan.banner) {
+    const snapshot = cloneDongDrawnState(localPolygons, localDraft);
+    sharePreview.active = true;
+    sharePreview.localPolygons = snapshot.polygons;
+    sharePreview.localDraft = snapshot.draft;
+  } else {
+    sharePreview.active = false;
+    sharePreview.localPolygons = [];
+    sharePreview.localDraft = [];
+  }
+  draw.polygons = plan.polygons;
+  draw.draft = [];
+  draw.mode = false;
+  draw.selectedId = null;
+  draw.zonesHidden = false;
+  draw.placingLabel = false;
+  if (plan.save) persistDraw();
+  renderDrawn();
 }
 
 let menuOpen = false;
@@ -973,6 +1354,12 @@ function bindDrawUi() {
   const deleteBtn = document.getElementById("draw-delete");
   const exportBtn = document.getElementById("draw-export");
   const exportFab = document.getElementById("draw-export-fab");
+  const shareBtn = document.getElementById("draw-share");
+  const shareFab = document.getElementById("draw-share-fab");
+  const importFab = document.getElementById("draw-import-fab");
+  const importFile = document.getElementById("draw-import-file");
+  const shareSaveBtn = document.getElementById("share-save");
+  const shareRestoreBtn = document.getElementById("share-restore");
   const stopBtn = document.getElementById("draw-stop");
   const nameInput = document.getElementById("draw-name");
   const colorButtons = document.querySelectorAll("#draw-colors .draw-color");
@@ -993,6 +1380,23 @@ function bindDrawUi() {
   if (deleteBtn) deleteBtn.addEventListener("click", () => deleteSelectedDrawn());
   if (exportBtn) exportBtn.addEventListener("click", () => exportDrawn());
   if (exportFab) exportFab.addEventListener("click", () => exportDrawn());
+  if (shareBtn) shareBtn.addEventListener("click", () => copyShareLink());
+  if (shareFab) shareFab.addEventListener("click", () => copyShareLink());
+  if (importFab && importFile) {
+    importFab.addEventListener("click", () => importFile.click());
+    importFile.addEventListener("change", async () => {
+      const file = importFile.files && importFile.files[0];
+      importFile.value = "";
+      await importDrawnFile(file);
+    });
+  }
+  if (shareSaveBtn) shareSaveBtn.addEventListener("click", () => saveSharedZonesToDevice());
+  if (shareRestoreBtn) shareRestoreBtn.addEventListener("click", () => restoreLocalZonesFromShare());
+  if (typeof window !== "undefined") {
+    window.addEventListener("hashchange", () => {
+      applyIncomingDongShare();
+    });
+  }
   if (nameInput) {
     nameInput.addEventListener("change", (event) => renameSelectedDrawn(event.target.value));
     nameInput.addEventListener("keydown", (event) => {
@@ -1135,6 +1539,7 @@ async function boot() {
   drawnCtl.map = map;
   naver.maps.Event.addListener(map, "click", (event) => handleMapClick(event));
   bindDrawUi();
+  await applyIncomingDongShare();
   renderDrawn();
   fitDistricts(map, bounds);
   syncLabelVisibility(map, drawn.labels);
@@ -1166,6 +1571,7 @@ async function boot() {
   window.__dongDistricts = districts;
   window.__dongShapes = drawn.shapes;
   window.__dongDraw = draw;
+  window.__dongSharePreview = sharePreview;
   window.__dongZonesHidden = () => drawnZonesAreHidden(draw.zonesHidden, draw.polygons.length);
   window.__dongFillOpacity = fillOpacity;
   window.__dongFit = () => fitDistricts(map, bounds);
