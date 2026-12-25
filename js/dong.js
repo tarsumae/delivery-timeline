@@ -1166,9 +1166,7 @@ function setMenuOpen(open) {
 
 function bindMenuUi() {
   const btn = document.getElementById("menu-btn");
-  const closeBtn = document.getElementById("menu-close");
   if (btn) btn.addEventListener("click", () => setMenuOpen(!menuOpen));
-  if (closeBtn) closeBtn.addEventListener("click", () => setMenuOpen(false));
   const mapEl = document.getElementById("map");
   if (mapEl) {
     mapEl.addEventListener("click", () => {
