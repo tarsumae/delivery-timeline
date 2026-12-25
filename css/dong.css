@@ -162,9 +162,12 @@ button {
 
 .opacity-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: 6px 8px;
   margin: 0;
+  width: max-content;
+  max-width: 100%;
   min-height: 44px;
 }
 
@@ -176,19 +179,36 @@ button {
   color: var(--ink);
 }
 
-.opacity-value {
-  min-width: 2.4em;
-  text-align: right;
-  color: var(--muted);
+.opacity-stepper {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
 }
 
-#fill-opacity {
-  flex: 1 1 auto;
-  min-width: 48px;
-  width: 100%;
+.opacity-step {
+  width: 44px;
   height: 44px;
-  margin: 0;
-  accent-color: #231F1B;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  border: 1px solid #DDD6CC;
+  border-radius: 12px;
+  background: #fff;
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1;
+  color: var(--ink);
+  box-shadow: 0 2px 8px rgba(28, 25, 23, 0.08);
+}
+
+.opacity-step:disabled {
+  opacity: 0.45;
+}
+
+.opacity-value {
+  min-width: 2.8em;
+  text-align: center;
+  color: var(--muted);
 }
 
 .menu-actions,
@@ -556,9 +576,10 @@ body.is-placing-label #map {
     gap: 8px;
   }
   .menu-head h1 { font-size: 13px; }
-  .opacity-row { gap: 4px; }
+  .opacity-row { gap: 4px 6px; }
   .opacity-label,
   .opacity-value { font-size: 11px; }
+  .opacity-step { font-size: 18px; }
   .legend li { font-size: 11px; min-height: 20px; }
   .usage li { font-size: 11px; }
   .draw-panel { padding: 6px; }

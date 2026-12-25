@@ -42,6 +42,9 @@ export const DISTRICT_STYLE = {
 };
 
 export const DEFAULT_FILL_OPACITY = 0.32;
+export const FILL_OPACITY_STEP_PERCENT = 5;
+export const MIN_FILL_OPACITY_PERCENT = 0;
+export const MAX_FILL_OPACITY_PERCENT = 100;
 export const DONG_FILL_OPACITY_KEY = "delivery-timeline.v1.dong-fill-opacity";
 
 export function shortDongName(admNm) {
@@ -533,6 +536,28 @@ export function clampFillOpacity(value) {
 
 export function fillOpacityPercent(opacity) {
   return Math.round(clampFillOpacity(opacity) * 100);
+}
+
+export function stepFillOpacity(opacity, direction) {
+  const current = fillOpacityPercent(opacity);
+  const step = FILL_OPACITY_STEP_PERCENT;
+  const dir = Number(direction) < 0 ? -1 : 1;
+  let next = current;
+  if (dir > 0) {
+    next = current % step === 0 ? current + step : Math.ceil(current / step) * step;
+  } else {
+    next = current % step === 0 ? current - step : Math.floor(current / step) * step;
+  }
+  next = Math.min(MAX_FILL_OPACITY_PERCENT, Math.max(MIN_FILL_OPACITY_PERCENT, next));
+  return next / 100;
+}
+
+export function canDecreaseFillOpacity(opacity) {
+  return fillOpacityPercent(opacity) > MIN_FILL_OPACITY_PERCENT;
+}
+
+export function canIncreaseFillOpacity(opacity) {
+  return fillOpacityPercent(opacity) < MAX_FILL_OPACITY_PERCENT;
 }
 
 export function loadDongFillOpacity(storage) {
@@ -1425,35 +1450,43 @@ function fillLegend(districts) {
 }
 
 function syncOpacityUi(opacity) {
-  const slider = document.getElementById("fill-opacity");
   const valueEl = document.getElementById("fill-opacity-value");
+  const downBtn = document.getElementById("fill-opacity-down");
+  const upBtn = document.getElementById("fill-opacity-up");
   const percent = fillOpacityPercent(opacity);
-  if (slider) {
-    slider.value = String(percent);
-    slider.setAttribute("aria-valuenow", String(percent));
+  if (valueEl) {
+    valueEl.textContent = `${percent}%`;
+    valueEl.setAttribute("aria-valuenow", String(percent));
   }
-  if (valueEl) valueEl.textContent = `${percent}%`;
+  if (downBtn) downBtn.disabled = !canDecreaseFillOpacity(opacity);
+  if (upBtn) upBtn.disabled = !canIncreaseFillOpacity(opacity);
 }
 
 let districtShapes = [];
 
 function bindOpacityUi() {
-  const slider = document.getElementById("fill-opacity");
+  const row = document.getElementById("fill-opacity");
+  const downBtn = document.getElementById("fill-opacity-down");
+  const upBtn = document.getElementById("fill-opacity-up");
   let opacity = loadDongFillOpacity();
   syncOpacityUi(opacity);
   applyDistrictFillOpacity(districtShapes, opacity);
   if (typeof window !== "undefined") window.__dongFillOpacity = opacity;
-  if (!slider || slider.dataset.bound === "true") return opacity;
-  slider.dataset.bound = "true";
-  const onInput = () => {
-    opacity = clampFillOpacity(Number(slider.value) / 100);
+  if (!downBtn || !upBtn || (row && row.dataset.bound === "true") || downBtn.dataset.bound === "true") {
+    return opacity;
+  }
+  if (row) row.dataset.bound = "true";
+  downBtn.dataset.bound = "true";
+  upBtn.dataset.bound = "true";
+  const applyStep = (direction) => {
+    opacity = stepFillOpacity(opacity, direction);
     syncOpacityUi(opacity);
     applyDistrictFillOpacity(districtShapes, opacity);
     saveDongFillOpacity(opacity);
     if (typeof window !== "undefined") window.__dongFillOpacity = opacity;
   };
-  slider.addEventListener("input", onInput);
-  slider.addEventListener("change", onInput);
+  downBtn.addEventListener("click", () => applyStep(-1));
+  upBtn.addEventListener("click", () => applyStep(1));
   return opacity;
 }
 

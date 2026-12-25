@@ -25,11 +25,14 @@
     <div class="menu-head">
       <h1>행정동 배송권역</h1>
     </div>
-    <label class="opacity-row" for="fill-opacity">
-      <span class="opacity-label">투명도</span>
-      <input id="fill-opacity" type="range" min="0" max="100" step="1" value="32" aria-valuemin="0" aria-valuemax="100" aria-valuenow="32">
-      <span id="fill-opacity-value" class="opacity-value">32%</span>
-    </label>
+    <div id="fill-opacity" class="opacity-row" role="group" aria-labelledby="fill-opacity-label">
+      <span id="fill-opacity-label" class="opacity-label">투명도</span>
+      <div class="opacity-stepper">
+        <button type="button" id="fill-opacity-down" class="opacity-step" aria-label="투명도 5% 낮추기">−</button>
+        <span id="fill-opacity-value" class="opacity-value" aria-live="polite" aria-valuemin="0" aria-valuemax="100" aria-valuenow="32">32%</span>
+        <button type="button" id="fill-opacity-up" class="opacity-step" aria-label="투명도 5% 높이기">+</button>
+      </div>
+    </div>
     <div class="menu-actions">
       <button type="button" id="fit-btn">전체</button>
     </div>
@@ -50,7 +53,7 @@
       <ol>
         <li><strong>구역 그리기</strong> 메뉴에서 그리기를 누른 뒤 지도를 눌러 꼭짓점을 찍습니다. 잘못 찍으면 되돌리기, 3개 이상이면 완료를 누르면 저장됩니다.</li>
         <li><strong>이름·색·삭제</strong> 다 그린 구역을 지도에서 누르면 이름 입력, 6가지 색 변경, 지우기, 내보내기를 할 수 있습니다. 이름이 있는 구역을 고른 뒤 이름 라벨을 끌어 옮기거나, <strong>이름 위치</strong>를 누르고 지도를 한 번 누르면 원하는 자리에 둘 수 있습니다.</li>
-        <li><strong>배경 행정동 보기</strong> 숨기기/보이기로 그린 구역을 잠시 가릴 수 있고, 투명도 슬라이더로 행정동 색 진하기를 조절합니다.</li>
+        <li><strong>배경 행정동 보기</strong> 숨기기/보이기로 그린 구역을 잠시 가릴 수 있고, − / + 버튼으로 행정동 색 진하기를 5%씩 조절합니다.</li>
         <li><strong>다른 기기로 옮기기</strong> PC에서 그린 구역은 <strong>링크 복사</strong>로 폰에서 바로 열 수 있습니다. 링크가 너무 길거나 백업이 필요하면 <strong>내보내기</strong>한 JSON을 다른 기기에서 <strong>가져오기</strong>하면 됩니다.</li>
         <li><strong>저장</strong> 그린 구역과 투명도는 본인 기기(브라우저)에 저장됩니다. 링크를 복사해 보내면 그 링크를 연 사람 화면에 그린 구역이 보입니다.</li>
       </ol>
