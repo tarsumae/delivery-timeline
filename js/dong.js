@@ -1039,6 +1039,7 @@ async function copyShareLink() {
     const href = typeof location === "undefined" ? "" : location.href;
     const url = buildDongShareUrl(href, hash);
     const copied = await copyTextToClipboard(url);
+    setMenuOpen(false);
     showDrawToast(
       copied ? DONG_SHARE_COPY_TOAST : "링크를 복사하지 못했습니다. 안내에 나온 주소를 직접 복사해 주세요.",
       copied ? 3600 : 2800
@@ -1072,6 +1073,7 @@ async function importDrawnFile(file) {
       return;
     }
     applyImportedPolygons(polygons);
+    setMenuOpen(false);
     showDrawToast("가져온 구역을 저장했습니다");
   } catch (err) {
     showDrawToast("구역 파일을 읽지 못했습니다");
@@ -1119,6 +1121,11 @@ async function applyIncomingDongShare() {
   if (!shared.length) {
     showDrawToast("공유 링크를 읽지 못했습니다");
     return;
+  }
+  if (!sharePreview.active) {
+    const stored = loadDongDrawnPolygons();
+    draw.polygons = stored.polygons || [];
+    draw.draft = stored.draft || [];
   }
   const localPolygons = sharePreview.active ? sharePreview.localPolygons : draw.polygons;
   const localDraft = sharePreview.active ? sharePreview.localDraft : draw.draft;
