@@ -20,9 +20,12 @@ import {
   fillOpacityPercent,
   loadDongDrawnPolygons,
   loadDongFillOpacity,
+  canMoveZoneLabel,
   lonLatToLatLng,
+  normalizeLabelPos,
   normalizeZoneColor,
   parseDongDrawnPolygons,
+  pointInRing,
   ringsFromGeometry,
   saveDongDrawnPolygons,
   saveDongFillOpacity,
@@ -30,10 +33,12 @@ import {
   shortDongName,
   shouldSelectDrawnZone,
   zoneColorStyle,
+  zoneLabelPoint,
 } from "../js/dong.js";
 import {
   DRAWN_POLYGONS_KEY,
   loadDrawnPolygons,
+  ringCentroid as drawnRingCentroid,
   saveDrawnPolygons,
 } from "../js/timeline.js";
 
@@ -91,7 +96,10 @@ test("dong page has the same polygon drawing controls as the timeline map", asyn
   assert.match(html, /id="draw-export"/);
   assert.match(html, />내보내기</);
   assert.match(html, /id="draw-name"/);
+  assert.match(html, /id="draw-label-pos"/);
+  assert.match(html, />이름 위치</);
   assert.match(js, /지도를 눌러 꼭짓점을 찍으세요/);
+  assert.match(js, /지도를 눌러 이름 위치를 정하세요/);
   assert.match(js, /총면적/);
   assert.match(js, /handleMapClick/);
   assert.match(js, /undoDraftVertex/);
@@ -475,6 +483,8 @@ test("dong map keeps every control inside a closed hamburger menu", async () => 
   assert.match(html, />사용법</);
   assert.match(html, /메뉴에서 그리기를 누른 뒤 지도를 눌러 꼭짓점을 찍습니다/);
   assert.match(html, /다 그린 구역을 지도에서 누르면 이름 입력, 6가지 색 변경, 지우기, 내보내기/);
+  assert.match(html, /이름 라벨을 끌어 옮기거나/);
+  assert.match(html, /이름 위치<\/strong>를 누르고 지도를 한 번 누르면/);
   assert.match(html, /숨기기\/보이기로 그린 구역을 잠시 가릴 수 있고, 투명도 슬라이더/);
   assert.match(html, /본인 기기\(브라우저\)에만 저장되어 다른 기사 화면에는 보이지 않습니다/);
   assert.doesNotMatch(html, /id="legend-btn"/);
@@ -492,4 +502,123 @@ test("dong map keeps every control inside a closed hamburger menu", async () => 
   assert.match(css, /width: 50vw/);
   assert.doesNotMatch(css, /#legend-btn/);
   assert.doesNotMatch(index, /menu-panel|dong-hamburger/);
+});
+
+test("named dong zones can move the label and keep that position after reload", async () => {
+  const html = await readFile(path.join(root, "dong.html"), "utf8");
+  const js = await readFile(path.join(root, "js/dong.js"), "utf8");
+  const css = await readFile(path.join(root, "css/dong.css"), "utf8");
+  const timeline = await readFile(path.join(root, "js/timeline.js"), "utf8");
+  const index = await readFile(path.join(root, "index.html"), "utf8");
+
+  assert.match(html, /id="draw-label-pos"/);
+  assert.match(html, />이름 위치</);
+  assert.match(html, /aria-pressed="false">이름 위치/);
+  assert.match(js, /draggable: movable/);
+  assert.match(js, /placingLabel/);
+  assert.match(js, /moveSelectedLabel/);
+  assert.match(js, /zoneLabelPoint/);
+  assert.match(js, /labelPos/);
+  assert.match(js, /hidden \? \[\] : draw\.polygons/);
+  assert.match(css, /\.zone-label\.is-movable/);
+  assert.match(css, /#draw-label-pos/);
+  assert.match(css, /body\.is-placing-label #map/);
+  assert.doesNotMatch(html, /TIMELINE_PASSWORD|password|비밀번호/);
+  assert.doesNotMatch(timeline, /labelPos|dong-drawn-polygons/);
+  assert.doesNotMatch(index, /draw-label-pos|labelPos/);
+
+  assert.deepEqual(normalizeLabelPos([37.261, 127.046]), [37.261, 127.046]);
+  assert.deepEqual(normalizeLabelPos({ lat: 37.261, lon: 127.046 }), [37.261, 127.046]);
+  assert.equal(normalizeLabelPos(null), null);
+  assert.equal(normalizeLabelPos(["nope", 127]), null);
+  assert.equal(normalizeLabelPos([120, 127]), null);
+
+  const cRing = [
+    [37.268, 127.042],
+    [37.268, 127.052],
+    [37.270, 127.052],
+    [37.270, 127.045],
+    [37.276, 127.045],
+    [37.276, 127.052],
+    [37.278, 127.052],
+    [37.278, 127.042],
+  ];
+  const centroid = drawnRingCentroid(cRing);
+  const inside = [37.273, 127.0435];
+  const ringPts = cRing.map(([lat, lon]) => ({ lat, lon }));
+  assert.ok(centroid);
+  assert.equal(pointInRing(centroid.lat, centroid.lon, ringPts), false);
+  assert.equal(pointInRing(inside[0], inside[1], ringPts), true);
+
+  const legacy = JSON.stringify({
+    v: 1,
+    polygons: [{ id: "c-old", name: "노원신(야)", ring: cRing }],
+    draft: [],
+  });
+  const parsedLegacy = parseDongDrawnPolygons(legacy);
+  assert.equal(parsedLegacy.polygons.length, 1);
+  assert.equal(parsedLegacy.polygons[0].name, "노원신(야)");
+  assert.equal(parsedLegacy.polygons[0].labelPos, undefined);
+  assert.deepEqual(zoneLabelPoint(parsedLegacy.polygons[0]), {
+    lat: centroid.lat,
+    lon: centroid.lon,
+  });
+
+  const moved = {
+    ...parsedLegacy.polygons[0],
+    labelPos: inside,
+  };
+  assert.deepEqual(zoneLabelPoint(moved), { lat: inside[0], lon: inside[1] });
+  assert.equal(canMoveZoneLabel(moved, "c-old", false, false), true);
+  assert.equal(canMoveZoneLabel(moved, "c-old", true, false), false);
+  assert.equal(canMoveZoneLabel(moved, "c-old", false, true), false);
+  assert.equal(canMoveZoneLabel({ ...moved, name: "" }, "c-old", false, false), false);
+  assert.equal(canMoveZoneLabel(moved, "other", false, false), false);
+
+  const exported = serializeDongDrawnPolygons([
+    moved,
+    { ...parsedLegacy.polygons[0], id: "c-plain" },
+  ]);
+  assert.match(exported, /"labelPos": \[\s*37\.273,\s*127\.0435\s*\]/);
+  const parsedExport = parseDongDrawnPolygons(exported);
+  assert.deepEqual(parsedExport.polygons[0].labelPos, inside);
+  assert.equal(parsedExport.polygons[1].labelPos, undefined);
+  assert.deepEqual(zoneLabelPoint(parsedExport.polygons[1]), {
+    lat: centroid.lat,
+    lon: centroid.lon,
+  });
+
+  const storage = new Map();
+  const store = {
+    getItem: (key) => storage.get(key) ?? null,
+    setItem: (key, value) => storage.set(key, value),
+  };
+  store.setItem(DONG_DRAWN_POLYGONS_KEY, legacy);
+  const loadedLegacy = loadDongDrawnPolygons(store);
+  assert.equal(loadedLegacy.polygons[0].labelPos, undefined);
+  assert.equal(storage.get(DONG_DRAWN_POLYGONS_KEY), legacy);
+
+  assert.equal(saveDongDrawnPolygons([moved], [], store), true);
+  const saved = storage.get(DONG_DRAWN_POLYGONS_KEY);
+  assert.match(saved, /"labelPos"/);
+  const reloaded = loadDongDrawnPolygons(store);
+  assert.deepEqual(reloaded.polygons[0].labelPos, inside);
+  assert.deepEqual(zoneLabelPoint(reloaded.polygons[0]), { lat: inside[0], lon: inside[1] });
+
+  const invalid = parseDongDrawnPolygons(JSON.stringify({
+    v: 1,
+    polygons: [{ id: "bad", name: "깨진위치", ring: cRing, labelPos: ["x", 1] }],
+    draft: [],
+  }));
+  assert.equal(invalid.polygons[0].labelPos, undefined);
+  assert.deepEqual(zoneLabelPoint(invalid.polygons[0]), { lat: centroid.lat, lon: centroid.lon });
+
+  const timelineBefore = storage.get(DRAWN_POLYGONS_KEY);
+  assert.equal(saveDrawnPolygons([{ id: "t1", name: "타임라인", ring: cRing }], [], store), true);
+  const timelineSaved = storage.get(DRAWN_POLYGONS_KEY);
+  assert.notEqual(timelineSaved, timelineBefore);
+  assert.equal(saveDongDrawnPolygons(reloaded.polygons, [], store), true);
+  assert.equal(storage.get(DRAWN_POLYGONS_KEY), timelineSaved);
+  assert.equal(loadDrawnPolygons(store).polygons[0].name, "타임라인");
+  assert.equal(loadDrawnPolygons(store).polygons[0].labelPos, undefined);
 });

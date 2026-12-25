@@ -209,10 +209,63 @@ export function attachDongPolygonColors(polygons, rawJson) {
   }));
 }
 
+export function normalizeLabelPos(value) {
+  let lat;
+  let lon;
+  if (Array.isArray(value) && value.length >= 2) {
+    lat = Number(value[0]);
+    lon = Number(value[1]);
+  } else if (value && typeof value === "object") {
+    lat = Number(value.lat);
+    lon = Number(value.lon != null ? value.lon : value.lng);
+  } else {
+    return null;
+  }
+  if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
+  if (lat < -90 || lat > 90 || lon < -180 || lon > 180) return null;
+  return [lat, lon];
+}
+
+export function attachDongPolygonLabelPos(polygons, rawJson) {
+  const rawList = rawDongPolygonList(rawJson);
+  const posById = new Map();
+  const posInOrder = [];
+  for (const raw of rawList) {
+    if (!raw || typeof raw !== "object") continue;
+    const source = raw.ring || raw.vertices || raw.path || raw.coords;
+    if (openDrawnRing(Array.isArray(source) ? source : []).length < 3) continue;
+    const labelPos = normalizeLabelPos(raw.labelPos || raw.label_pos);
+    posInOrder.push(labelPos);
+    const id = String(raw.id || "").trim();
+    if (id) posById.set(id, labelPos);
+  }
+  return (polygons || []).map((polygon, index) => {
+    const labelPos = posById.has(polygon.id) ? posById.get(polygon.id) : posInOrder[index];
+    if (!labelPos) return { ...polygon };
+    return { ...polygon, labelPos };
+  });
+}
+
+export function zoneLabelPoint(polygon) {
+  const saved = normalizeLabelPos(polygon && polygon.labelPos);
+  if (saved) return { lat: saved[0], lon: saved[1] };
+  return drawnRingCentroid(polygon && polygon.ring);
+}
+
+export function canMoveZoneLabel(polygon, selectedId, drawing, hidden) {
+  return !!(
+    polygon &&
+    polygon.name &&
+    polygon.id === selectedId &&
+    !drawing &&
+    !hidden
+  );
+}
+
 export function parseDongDrawnPolygons(json) {
   const parsed = parseDrawnPolygons(json);
   return {
-    polygons: attachDongPolygonColors(parsed.polygons, json),
+    polygons: attachDongPolygonLabelPos(attachDongPolygonColors(parsed.polygons, json), json),
     draft: parsed.draft,
   };
 }
@@ -220,12 +273,17 @@ export function parseDongDrawnPolygons(json) {
 export function serializeDongDrawnPolygons(polygons, draft = []) {
   return `${JSON.stringify({
     v: 1,
-    polygons: (polygons || []).map((item) => ({
-      id: item.id,
-      name: item.name || "",
-      color: normalizeZoneColor(item.color),
-      ring: openDrawnRing(item.ring),
-    })),
+    polygons: (polygons || []).map((item) => {
+      const saved = {
+        id: item.id,
+        name: item.name || "",
+        color: normalizeZoneColor(item.color),
+        ring: openDrawnRing(item.ring),
+      };
+      const labelPos = normalizeLabelPos(item.labelPos);
+      if (labelPos) saved.labelPos = labelPos;
+      return saved;
+    }),
     draft: openDrawnRing(draft),
   }, null, 2)}\n`;
 }
@@ -463,6 +521,7 @@ const draw = {
   polygons: savedDraw.polygons || [],
   selectedId: null,
   zonesHidden: false,
+  placingLabel: false,
   toastTimer: 0,
 };
 
@@ -475,6 +534,7 @@ const drawnCtl = {
 };
 
 let pickedDrawn = false;
+let draggingLabel = false;
 
 function persistDraw() {
   saveDongDrawnPolygons(draw.polygons, draw.draft);
@@ -509,6 +569,7 @@ function syncDrawUi() {
   const colorButtons = document.querySelectorAll("#draw-colors .draw-color");
   const undoBtn = document.getElementById("draw-undo");
   const doneBtn = document.getElementById("draw-done");
+  const labelPosBtn = document.getElementById("draw-label-pos");
   const deleteBtn = document.getElementById("draw-delete");
   const exportBtn = document.getElementById("draw-export");
   const exportFab = document.getElementById("draw-export-fab");
@@ -518,21 +579,32 @@ function syncDrawUi() {
   if (!panel || !drawBtn) return;
   const hidden = drawnZonesAreHidden(draw.zonesHidden, draw.polygons.length);
   const selected = hidden ? null : (draw.polygons.find((item) => item.id === draw.selectedId) || null);
+  const canPlace = canMoveZoneLabel(selected, draw.selectedId, draw.mode, hidden);
+  if (!canPlace) draw.placingLabel = false;
   const ring = draw.mode ? draw.draft : (selected ? selected.ring : []);
   const area = ring && ring.length >= 3 ? `총면적 ${formatAreaM2(polygonAreaM2(ring))}` : "";
   panel.hidden = !(draw.mode || selected);
   if (draw.mode) {
     areaEl.textContent = area || "지도를 눌러 꼭짓점을 찍으세요";
+  } else if (draw.placingLabel) {
+    areaEl.textContent = "지도를 눌러 이름 위치를 정하세요";
   } else {
     areaEl.textContent = area;
   }
   undoBtn.hidden = !draw.mode;
   doneBtn.hidden = !draw.mode;
   doneBtn.disabled = !draw.mode || draw.draft.length < 3;
+  if (labelPosBtn) {
+    labelPosBtn.hidden = !canPlace;
+    labelPosBtn.setAttribute("aria-pressed", draw.placingLabel ? "true" : "false");
+  }
   deleteBtn.hidden = !((selected && !draw.mode) || (draw.mode && draw.draft.length));
   if (stopBtn) stopBtn.hidden = !draw.mode;
   nameWrap.hidden = !(selected && !draw.mode);
   if (colorWrap) colorWrap.hidden = !(selected && !draw.mode);
+  if (typeof document !== "undefined" && document.body) {
+    document.body.classList.toggle("is-placing-label", !!draw.placingLabel);
+  }
   if (selected && !draw.mode && document.activeElement !== nameInput) {
     nameInput.value = selected.name || "";
   }
@@ -553,6 +625,7 @@ function syncDrawUi() {
 
 function setDrawMode(on) {
   draw.mode = !!on;
+  draw.placingLabel = false;
   if (draw.mode) {
     draw.selectedId = null;
     draw.zonesHidden = false;
@@ -564,6 +637,7 @@ function setDrawMode(on) {
 function toggleDrawnVisibility() {
   if (!draw.polygons.length) return;
   draw.zonesHidden = !draw.zonesHidden;
+  draw.placingLabel = false;
   if (draw.zonesHidden) draw.selectedId = null;
   renderDrawn();
 }
@@ -594,6 +668,7 @@ function finishDraft() {
   draw.mode = false;
   draw.selectedId = polygon.id;
   draw.zonesHidden = false;
+  draw.placingLabel = false;
   persistDraw();
   renderDrawn();
 }
@@ -608,6 +683,7 @@ function deleteSelectedDrawn() {
   if (!draw.selectedId) return;
   draw.polygons = draw.polygons.filter((item) => item.id !== draw.selectedId);
   draw.selectedId = null;
+  draw.placingLabel = false;
   if (!draw.polygons.length) draw.zonesHidden = false;
   persistDraw();
   renderDrawn();
@@ -616,6 +692,7 @@ function deleteSelectedDrawn() {
 function selectDrawn(id) {
   if (!shouldSelectDrawnZone(drawnZonesAreHidden(draw.zonesHidden, draw.polygons.length), draw.mode)) return;
   draw.selectedId = id || null;
+  draw.placingLabel = false;
   renderDrawn();
 }
 
@@ -623,8 +700,41 @@ function renameSelectedDrawn(name) {
   const selected = draw.polygons.find((item) => item.id === draw.selectedId);
   if (!selected) return;
   selected.name = String(name || "").trim().slice(0, 40);
+  if (!selected.name) draw.placingLabel = false;
   persistDraw();
   renderDrawn();
+}
+
+function setPlacingLabel(on) {
+  const selected = draw.polygons.find((item) => item.id === draw.selectedId);
+  const hidden = drawnZonesAreHidden(draw.zonesHidden, draw.polygons.length);
+  draw.placingLabel = !!on && canMoveZoneLabel(selected, draw.selectedId, draw.mode, hidden);
+  renderDrawn();
+}
+
+function moveSelectedLabel(lat, lon) {
+  const selected = draw.polygons.find((item) => item.id === draw.selectedId);
+  const hidden = drawnZonesAreHidden(draw.zonesHidden, draw.polygons.length);
+  if (!canMoveZoneLabel(selected, draw.selectedId, draw.mode, hidden)) return false;
+  const labelPos = normalizeLabelPos([lat, lon]);
+  if (!labelPos) return false;
+  selected.labelPos = labelPos;
+  draw.placingLabel = false;
+  persistDraw();
+  renderDrawn();
+  return true;
+}
+
+function markerLatLng(marker, event) {
+  const fromEvent = eventLatLng(event);
+  if (fromEvent) return fromEvent;
+  if (!marker || typeof marker.getPosition !== "function") return null;
+  const pos = marker.getPosition();
+  if (!pos) return null;
+  const lat = typeof pos.lat === "function" ? pos.lat() : pos.lat;
+  const lon = typeof pos.lng === "function" ? pos.lng() : pos.lng;
+  if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
+  return { lat, lon };
 }
 
 function recolorSelectedDrawn(color) {
@@ -697,6 +807,11 @@ function handleMapClick(event) {
     if (point) addDraftVertex(point.lat, point.lon);
     return;
   }
+  if (draggingLabel) return;
+  if (draw.placingLabel) {
+    if (point) moveSelectedLabel(point.lat, point.lon);
+    return;
+  }
   if (pickedDrawn) return;
   if (!shouldSelectDrawnZone(drawnZonesAreHidden(draw.zonesHidden, draw.polygons.length), draw.mode)) return;
   if (point) {
@@ -717,9 +832,12 @@ function vertexIcon() {
   };
 }
 
-function zoneLabelIcon(name) {
+function zoneLabelIcon(name, movable, placing) {
+  const classes = ["zone-label"];
+  if (movable) classes.push("is-movable");
+  if (placing) classes.push("is-placing");
   return {
-    content: `<div class="zone-label">${escapeHtml(name)}</div>`,
+    content: `<div class="${classes.join(" ")}">${escapeHtml(name)}</div>`,
     size: new naver.maps.Size(220, 36),
     anchor: new naver.maps.Point(110, 18),
   };
@@ -766,23 +884,53 @@ function renderDrawn() {
       ...polygonStyle(selected, false, polygon.color),
     });
     const id = polygon.id;
-    naver.maps.Event.addListener(shape, "click", () => {
+    naver.maps.Event.addListener(shape, "click", (event) => {
       pickedDrawn = true;
       setTimeout(() => { pickedDrawn = false; }, 0);
       setMenuOpen(false);
+      if (draw.placingLabel) {
+        const point = eventLatLng(event);
+        if (point) moveSelectedLabel(point.lat, point.lon);
+        return;
+      }
       selectDrawn(id);
     });
     drawnCtl.shapes.push(shape);
     if (polygon.name) {
-      const center = drawnRingCentroid(polygon.ring);
-      if (center) {
-        drawnCtl.labels.push(new naver.maps.Marker({
+      const at = zoneLabelPoint(polygon);
+      if (at) {
+        const movable = canMoveZoneLabel(polygon, draw.selectedId, draw.mode, hidden);
+        const marker = new naver.maps.Marker({
           map: drawnCtl.map,
-          position: new naver.maps.LatLng(center.lat, center.lon),
-          clickable: false,
-          zIndex: 35,
-          icon: zoneLabelIcon(polygon.name),
-        }));
+          position: new naver.maps.LatLng(at.lat, at.lon),
+          clickable: movable,
+          draggable: movable,
+          zIndex: movable ? 37 : 35,
+          icon: zoneLabelIcon(polygon.name, movable, movable && draw.placingLabel),
+        });
+        if (movable) {
+          naver.maps.Event.addListener(marker, "click", (event) => {
+            pickedDrawn = true;
+            setTimeout(() => { pickedDrawn = false; }, 0);
+            setMenuOpen(false);
+            if (draw.placingLabel) {
+              const point = markerLatLng(marker, event);
+              if (point) moveSelectedLabel(point.lat, point.lon);
+            }
+          });
+          naver.maps.Event.addListener(marker, "dragstart", () => {
+            draggingLabel = true;
+            pickedDrawn = true;
+          });
+          naver.maps.Event.addListener(marker, "dragend", (event) => {
+            draggingLabel = false;
+            pickedDrawn = true;
+            setTimeout(() => { pickedDrawn = false; }, 0);
+            const point = markerLatLng(marker, event);
+            if (point) moveSelectedLabel(point.lat, point.lon);
+          });
+        }
+        drawnCtl.labels.push(marker);
       }
     }
   }
@@ -821,6 +969,7 @@ function bindDrawUi() {
   const hideBtn = document.getElementById("draw-hide");
   const undoBtn = document.getElementById("draw-undo");
   const doneBtn = document.getElementById("draw-done");
+  const labelPosBtn = document.getElementById("draw-label-pos");
   const deleteBtn = document.getElementById("draw-delete");
   const exportBtn = document.getElementById("draw-export");
   const exportFab = document.getElementById("draw-export-fab");
@@ -838,6 +987,9 @@ function bindDrawUi() {
   if (stopBtn) stopBtn.addEventListener("click", () => setDrawMode(false));
   if (undoBtn) undoBtn.addEventListener("click", () => undoDraftVertex());
   if (doneBtn) doneBtn.addEventListener("click", () => finishDraft());
+  if (labelPosBtn) {
+    labelPosBtn.addEventListener("click", () => setPlacingLabel(!draw.placingLabel));
+  }
   if (deleteBtn) deleteBtn.addEventListener("click", () => deleteSelectedDrawn());
   if (exportBtn) exportBtn.addEventListener("click", () => exportDrawn());
   if (exportFab) exportFab.addEventListener("click", () => exportDrawn());
@@ -853,6 +1005,9 @@ function bindDrawUi() {
   for (const button of colorButtons) {
     button.addEventListener("click", () => recolorSelectedDrawn(button.getAttribute("data-color")));
   }
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && draw.placingLabel) setPlacingLabel(false);
+  });
   syncDrawUi();
 }
 
