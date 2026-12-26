@@ -91,6 +91,221 @@ export function pointInRing(lat, lon, ring) {
   return inside;
 }
 
+export const ADDRESS_SEARCH_MISS = "주소를 찾지 못했어요. 동 이름과 번지를 함께 입력해 보세요.";
+export const ADDRESS_SEARCH_ZOOM = 17;
+export const DONG_LEGAL_ALIASES = [
+  ["매탄1동", "매탄동"],
+  ["매탄2동", "매탄동"],
+  ["매탄3동", "매탄동"],
+  ["매탄4동", "매탄동"],
+  ["영통1동", "영통동"],
+  ["영통2동", "영통동"],
+  ["영통3동", "영통동"],
+  ["우만2동", "우만동"],
+  ["광교1동", "이의동"],
+  ["광교2동", "하동"],
+];
+
+const OTHER_REGION_RE = /(서울|부산|대구|인천|광주|대전|울산|세종|강원|충북|충남|전북|전남|경북|경남|제주|충청|전라|경상)/;
+const SUWON_HINT_RE = /(경기도|수원시|수원|영통구|팔달구|권선구|장안구)/;
+const PALDAL_DONG_RE = /(인계동|우만2동|우만동)/;
+
+export function normalizeSpokenAddress(raw) {
+  let text = String(raw || "").replace(/\s+/g, " ").trim();
+  if (!text) return "";
+  text = text.replace(/[－–—]/g, "-");
+  text = text.replace(/(\d+)\s*다시\s*(\d+)/g, "$1-$2");
+  text = text.replace(/(\d+)\s*의\s*(\d+)/g, "$1-$2");
+  text = text.replace(/(\d+)\s*-\s*(\d+)/g, "$1-$2");
+  text = text.replace(/(\d+)\s*번지/g, "$1");
+  return text.replace(/\s+/g, " ").trim();
+}
+
+export function applyDongLegalAliases(query) {
+  let text = String(query || "");
+  for (const [from, to] of DONG_LEGAL_ALIASES) {
+    text = text.split(from).join(to);
+  }
+  return text;
+}
+
+export function queryMentionsOtherRegion(query) {
+  const text = String(query || "");
+  if (SUWON_HINT_RE.test(text)) return false;
+  return OTHER_REGION_RE.test(text);
+}
+
+export function queryHasCityPrefix(query) {
+  return SUWON_HINT_RE.test(String(query || "")) || queryMentionsOtherRegion(query);
+}
+
+export function deliveryGuForQuery(query) {
+  return PALDAL_DONG_RE.test(String(query || "")) ? "팔달구" : "영통구";
+}
+
+export function buildAddressSearchQueries(raw) {
+  const normalized = normalizeSpokenAddress(raw);
+  if (!normalized) return [];
+  const aliased = applyDongLegalAliases(normalized);
+  const queries = [];
+  const add = (value) => {
+    const text = String(value || "").replace(/\s+/g, " ").trim();
+    if (text && !queries.includes(text)) queries.push(text);
+  };
+  if (queryHasCityPrefix(normalized) || queryMentionsOtherRegion(normalized)) {
+    add(normalized);
+    if (aliased !== normalized) add(aliased);
+    return queries;
+  }
+  const gu = deliveryGuForQuery(`${normalized} ${aliased}`);
+  add(`경기도 수원시 ${gu} ${normalized}`);
+  if (aliased !== normalized) add(`경기도 수원시 ${gu} ${aliased}`);
+  add(`경기도 수원시 ${normalized}`);
+  if (aliased !== normalized) add(`경기도 수원시 ${aliased}`);
+  add(normalized);
+  if (aliased !== normalized) add(aliased);
+  return queries;
+}
+
+export function shortenDisplayAddress(address) {
+  let text = String(address || "").replace(/\s+/g, " ").trim();
+  text = text.replace(/^대한민국\s*/, "");
+  text = text.replace(/^경기도\s*/, "");
+  text = text.replace(/^수원시\s*/, "");
+  return text.trim();
+}
+
+export function shortJibunAddress(address) {
+  const text = shortenDisplayAddress(address).replace(/^(영통구|팔달구|권선구|장안구)\s*/, "").trim();
+  const lot = text.match(/^(.+?(?:동|리|가)\s*산?\s*\d+(?:-\d+)?)/);
+  return lot ? lot[1].replace(/\s+/g, " ").trim() : text;
+}
+
+export function requestedLotNumber(query) {
+  const text = normalizeSpokenAddress(query);
+  if (!text) return "";
+  const dongLot = text.match(/(?:[가-힣0-9]+(?:동|리|가))\s*산?\s*(\d+(?:-\d+)?)/);
+  if (dongLot) return dongLot[1];
+  const roadLot = text.match(/(?:로|길)\s+(\d+(?:-\d+)?)(?:\s|$)/);
+  if (roadLot) return roadLot[1];
+  const trailing = text.match(/(\d+(?:-\d+)?)\s*$/);
+  return trailing ? trailing[1] : "";
+}
+
+export function addressHasLotNumber(item, lot) {
+  const number = String(lot || "").trim();
+  if (!number) return true;
+  const hay = `${(item && item.jibunAddress) || ""} ${(item && item.roadAddress) || ""}`;
+  const escaped = number.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`(?:^|[^0-9])${escaped}(?:[^0-9]|$)`).test(hay);
+}
+
+export function geocodeAddressPoint(item) {
+  const lon = Number(item && item.x);
+  const lat = Number(item && item.y);
+  if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
+  return { lat, lon };
+}
+
+export function districtContainingPoint(lat, lon, districts) {
+  for (const district of districts || []) {
+    for (const ring of district.rings || []) {
+      if (pointInRing(lat, lon, ring)) return district;
+    }
+  }
+  return null;
+}
+
+function addressHaystack(item) {
+  return `${(item && item.jibunAddress) || ""} ${(item && item.roadAddress) || ""}`;
+}
+
+function queryDongHints(query) {
+  const text = `${normalizeSpokenAddress(query)} ${applyDongLegalAliases(query)}`;
+  const hints = [];
+  const names = [
+    "매탄동", "원천동", "영통동", "이의동", "하동", "우만동", "인계동",
+    "매탄1동", "매탄2동", "매탄3동", "매탄4동",
+    "영통1동", "영통2동", "영통3동", "우만2동", "광교1동", "광교2동",
+  ];
+  for (const name of names) {
+    if (text.includes(name) && !hints.includes(name)) hints.push(name);
+  }
+  return hints;
+}
+
+export function pickBestGeocodeAddress(addresses, districts, query) {
+  const lot = requestedLotNumber(query);
+  const rows = [];
+  for (const item of addresses || []) {
+    if (!addressHasLotNumber(item, lot)) continue;
+    const point = geocodeAddressPoint(item);
+    if (!point) continue;
+    const district = districtContainingPoint(point.lat, point.lon, districts);
+    rows.push({ item, point, district, inside: !!district });
+  }
+  if (!rows.length) return null;
+  const inside = rows.filter((row) => row.inside);
+  const pool = inside.length ? inside : rows;
+  const hints = queryDongHints(query);
+  if (hints.length) {
+    const matched = pool.find((row) => hints.some((name) => addressHaystack(row.item).includes(name)));
+    if (matched) return matched;
+  }
+  return pool[0];
+}
+
+export function geocodeStatusOk(status) {
+  if (status === 200 || status === "OK" || status === "ok") return true;
+  if (typeof naver !== "undefined" && naver.maps && naver.maps.Service && naver.maps.Service.Status) {
+    return status === naver.maps.Service.Status.OK;
+  }
+  return false;
+}
+
+export function speechRecognitionSupported(root) {
+  const host = root === undefined ? (typeof window === "undefined" ? null : window) : root;
+  if (!host) return false;
+  return typeof host.SpeechRecognition === "function" || typeof host.webkitSpeechRecognition === "function";
+}
+
+export function speechRecognitionCtor(root) {
+  const host = root === undefined ? (typeof window === "undefined" ? null : window) : root;
+  if (!host) return null;
+  return host.SpeechRecognition || host.webkitSpeechRecognition || null;
+}
+
+export function searchResultView(picked, drawnPolygons) {
+  if (!picked || !picked.item || !picked.point) {
+    return {
+      ok: false,
+      road: "",
+      jibun: "",
+      dongLabel: "",
+      dongColor: "",
+      zoneName: "",
+      miss: ADDRESS_SEARCH_MISS,
+    };
+  }
+  const roadFull = String(picked.item.roadAddress || "").trim();
+  const jibunFull = String(picked.item.jibunAddress || "").trim();
+  const road = shortenDisplayAddress(roadFull) || shortenDisplayAddress(jibunFull) || "주소";
+  const jibunShort = shortJibunAddress(jibunFull);
+  const district = picked.district || null;
+  const zone = findDrawnPolygonAt(picked.point.lat, picked.point.lon, drawnPolygons || []);
+  return {
+    ok: true,
+    road,
+    jibun: jibunShort ? `지번 ${jibunShort}` : "",
+    dongLabel: district ? (district.label || district.name) : "배송권역 밖",
+    dongColor: district ? district.stroke : "#6F675F",
+    zoneName: zone ? (String(zone.name || "").trim() || "그린 구역") : "",
+    miss: "",
+    lat: picked.point.lat,
+    lon: picked.point.lon,
+  };
+}
+
 export function ringCentroid(ring) {
   const pts = openRing(ring);
   if (!pts.length) return null;
@@ -639,7 +854,7 @@ function loadMaps(id) {
       showNote("지도를 불러오지 못했습니다.");
     };
     const script = document.createElement("script");
-    script.src = "https://oapi.map.naver.com/openapi/v3/maps.js?ncpKeyId=" + encodeURIComponent(id);
+    script.src = "https://oapi.map.naver.com/openapi/v3/maps.js?ncpKeyId=" + encodeURIComponent(id) + "&submodules=geocoder";
     script.async = true;
     script.onload = function () {
       resolve();
@@ -684,7 +899,7 @@ function fitDistricts(map, bounds) {
   );
   const pad = window.innerWidth < 720 ? 24 : 40;
   try {
-    map.fitBounds(box, { top: pad + 8, right: pad + 8, bottom: pad + 20, left: pad });
+    map.fitBounds(box, { top: pad + 52, right: pad + 8, bottom: pad + 20, left: pad });
   } catch (err) {
     map.fitBounds(box);
   }
@@ -860,6 +1075,7 @@ function syncDrawUi() {
   if (shareBtn) shareBtn.hidden = draw.polygons.length === 0 || !selected || draw.mode;
   if (shareFab) shareFab.hidden = draw.polygons.length === 0 || !panel.hidden;
   syncShareBanner();
+  syncSearchResultCard();
   drawBtn.setAttribute("aria-pressed", draw.mode ? "true" : "false");
   if (hideBtn) {
     hideBtn.hidden = draw.polygons.length === 0;
@@ -874,6 +1090,7 @@ function setDrawMode(on) {
   if (draw.mode) {
     draw.selectedId = null;
     draw.zonesHidden = false;
+    clearAddressSearch({ keepQuery: true });
   }
   persistDraw();
   renderDrawn();
@@ -1187,6 +1404,9 @@ function setMenuOpen(open) {
     btn.setAttribute("aria-expanded", menuOpen ? "true" : "false");
     btn.setAttribute("aria-label", menuOpen ? "메뉴 닫기" : "메뉴 열기");
   }
+  if (typeof document !== "undefined" && document.body) {
+    document.body.classList.toggle("is-menu-open", menuOpen);
+  }
 }
 
 function bindMenuUi() {
@@ -1438,6 +1658,329 @@ function bindDrawUi() {
   syncDrawUi();
 }
 
+const addressSearch = {
+  map: null,
+  districts: [],
+  marker: null,
+  picked: null,
+  view: null,
+  seq: 0,
+  listening: false,
+  recognition: null,
+};
+
+function waitForGeocoder(timeoutMs = 4000) {
+  return new Promise((resolve) => {
+    const started = Date.now();
+    const tick = () => {
+      if (window.naver && naver.maps && naver.maps.Service && typeof naver.maps.Service.geocode === "function") {
+        resolve(true);
+        return;
+      }
+      if (Date.now() - started >= timeoutMs) {
+        resolve(false);
+        return;
+      }
+      setTimeout(tick, 40);
+    };
+    tick();
+  });
+}
+
+function geocodeQuery(query, coordinate) {
+  return new Promise((resolve) => {
+    if (!window.naver || !naver.maps || !naver.maps.Service || typeof naver.maps.Service.geocode !== "function") {
+      resolve([]);
+      return;
+    }
+    try {
+      naver.maps.Service.geocode({ query, coordinate }, (status, response) => {
+        if (!geocodeStatusOk(status)) {
+          resolve([]);
+          return;
+        }
+        const addresses = response && response.v2 && Array.isArray(response.v2.addresses)
+          ? response.v2.addresses
+          : [];
+        resolve(addresses);
+      });
+    } catch (err) {
+      resolve([]);
+    }
+  });
+}
+
+function searchCoordinateBias() {
+  const bounds = collectBounds(addressSearch.districts);
+  if (!bounds) return "127.05,37.27";
+  const lon = (bounds.minLon + bounds.maxLon) / 2;
+  const lat = (bounds.minLat + bounds.maxLat) / 2;
+  return `${lon},${lat}`;
+}
+
+function clearSearchMarker() {
+  if (addressSearch.marker) {
+    try {
+      addressSearch.marker.setMap(null);
+    } catch (err) {
+      // Marker cleanup can fail if the map was already torn down.
+    }
+  }
+  addressSearch.marker = null;
+}
+
+function syncSearchResultCard() {
+  const card = document.getElementById("search-result");
+  const roadEl = document.getElementById("search-road");
+  const jibunEl = document.getElementById("search-jibun");
+  const badges = document.getElementById("search-badges");
+  const dongBadge = document.getElementById("search-dong-badge");
+  const zoneBadge = document.getElementById("search-zone-badge");
+  const missEl = document.getElementById("search-miss");
+  if (!card || !roadEl || !jibunEl || !badges || !dongBadge || !zoneBadge || !missEl) return;
+  const view = addressSearch.view;
+  const drawPanel = document.getElementById("draw-panel");
+  const drawOpen = !!(drawPanel && !drawPanel.hidden);
+  if (!view || drawOpen) {
+    card.hidden = true;
+    return;
+  }
+  card.hidden = false;
+  if (!view.ok) {
+    roadEl.hidden = true;
+    jibunEl.hidden = true;
+    badges.hidden = true;
+    missEl.hidden = false;
+    missEl.textContent = view.miss || ADDRESS_SEARCH_MISS;
+    return;
+  }
+  missEl.hidden = true;
+  roadEl.hidden = false;
+  roadEl.textContent = view.road;
+  if (view.jibun) {
+    jibunEl.hidden = false;
+    jibunEl.textContent = view.jibun;
+  } else {
+    jibunEl.hidden = true;
+    jibunEl.textContent = "";
+  }
+  badges.hidden = false;
+  dongBadge.textContent = view.dongLabel;
+  dongBadge.style.color = view.dongColor || "";
+  if (view.zoneName) {
+    zoneBadge.hidden = false;
+    zoneBadge.textContent = view.zoneName;
+  } else {
+    zoneBadge.hidden = true;
+    zoneBadge.textContent = "";
+  }
+}
+
+function showSearchMiss(message) {
+  clearSearchMarker();
+  addressSearch.picked = null;
+  addressSearch.view = {
+    ok: false,
+    road: "",
+    jibun: "",
+    dongLabel: "",
+    dongColor: "",
+    zoneName: "",
+    miss: message || ADDRESS_SEARCH_MISS,
+  };
+  syncSearchResultCard();
+}
+
+function showSearchHit(picked) {
+  const view = searchResultView(picked, draw.polygons);
+  addressSearch.picked = picked;
+  addressSearch.view = view;
+  clearSearchMarker();
+  if (addressSearch.map && window.naver && naver.maps && naver.maps.Marker && view.ok) {
+    const position = new naver.maps.LatLng(view.lat, view.lon);
+    addressSearch.marker = new naver.maps.Marker({
+      map: addressSearch.map,
+      position,
+      clickable: false,
+      zIndex: 50,
+      icon: {
+        content: '<div class="search-pin"></div>',
+        size: new naver.maps.Size(22, 22),
+        anchor: new naver.maps.Point(11, 22),
+      },
+    });
+    try {
+      if (typeof addressSearch.map.morph === "function") {
+        addressSearch.map.morph(position, ADDRESS_SEARCH_ZOOM);
+      } else {
+        addressSearch.map.setCenter(position);
+        addressSearch.map.setZoom(ADDRESS_SEARCH_ZOOM);
+      }
+    } catch (err) {
+      addressSearch.map.setCenter(position);
+      addressSearch.map.setZoom(ADDRESS_SEARCH_ZOOM);
+    }
+  }
+  syncSearchResultCard();
+}
+
+function clearAddressSearch(options = {}) {
+  addressSearch.seq += 1;
+  stopAddressListen();
+  clearSearchMarker();
+  addressSearch.picked = null;
+  addressSearch.view = null;
+  if (!options.keepQuery) {
+    const input = document.getElementById("addr-query");
+    if (input) input.value = "";
+  }
+  syncAddressSearchChrome();
+  syncSearchResultCard();
+}
+
+function syncAddressSearchChrome() {
+  const input = document.getElementById("addr-query");
+  const clearBtn = document.getElementById("addr-clear");
+  const micBtn = document.getElementById("addr-mic");
+  const listen = document.getElementById("addr-listen");
+  const hasText = !!(input && String(input.value || "").trim());
+  if (clearBtn) clearBtn.hidden = !hasText;
+  if (micBtn) {
+    micBtn.hidden = !speechRecognitionSupported();
+    micBtn.setAttribute("aria-pressed", addressSearch.listening ? "true" : "false");
+    micBtn.setAttribute("aria-label", addressSearch.listening ? "음성 입력 중지" : "음성으로 주소 말하기");
+  }
+  if (listen) listen.hidden = !addressSearch.listening;
+}
+
+function stopAddressListen() {
+  addressSearch.listening = false;
+  const recognition = addressSearch.recognition;
+  addressSearch.recognition = null;
+  if (recognition) {
+    try {
+      recognition.onresult = null;
+      recognition.onerror = null;
+      recognition.onend = null;
+      recognition.stop();
+    } catch (err) {
+      // Some browsers throw if recognition already ended.
+    }
+  }
+  syncAddressSearchChrome();
+}
+
+function startAddressListen() {
+  const Ctor = speechRecognitionCtor();
+  const input = document.getElementById("addr-query");
+  if (!Ctor || !input) return;
+  if (addressSearch.listening) {
+    stopAddressListen();
+    return;
+  }
+  const recognition = new Ctor();
+  recognition.lang = "ko-KR";
+  recognition.interimResults = false;
+  recognition.maxAlternatives = 1;
+  addressSearch.recognition = recognition;
+  addressSearch.listening = true;
+  syncAddressSearchChrome();
+  recognition.onresult = (event) => {
+    const result = event && event.results && event.results[0] && event.results[0][0];
+    const said = result && result.transcript ? String(result.transcript).trim() : "";
+    stopAddressListen();
+    if (!said) {
+      showSearchMiss(ADDRESS_SEARCH_MISS);
+      return;
+    }
+    input.value = said;
+    syncAddressSearchChrome();
+    runAddressSearch(said);
+  };
+  recognition.onerror = () => {
+    stopAddressListen();
+  };
+  recognition.onend = () => {
+    if (addressSearch.recognition === recognition) stopAddressListen();
+  };
+  try {
+    recognition.start();
+  } catch (err) {
+    stopAddressListen();
+  }
+}
+
+async function runAddressSearch(raw) {
+  const query = String(raw || "").trim();
+  clearAddressSearch({ keepQuery: true });
+  const seq = addressSearch.seq;
+  setMenuOpen(false);
+  if (!query) {
+    showSearchMiss(ADDRESS_SEARCH_MISS);
+    return;
+  }
+  const ready = await waitForGeocoder();
+  if (seq !== addressSearch.seq) return;
+  if (!ready) {
+    showSearchMiss("주소 검색을 불러오지 못했습니다.");
+    return;
+  }
+  const queries = buildAddressSearchQueries(query);
+  const coordinate = searchCoordinateBias();
+  const collected = [];
+  let fallback = null;
+  for (const item of queries) {
+    const addresses = await geocodeQuery(item, coordinate);
+    if (seq !== addressSearch.seq) return;
+    for (const address of addresses) collected.push(address);
+    const picked = pickBestGeocodeAddress(collected, addressSearch.districts, query);
+    if (picked && picked.inside) {
+      showSearchHit(picked);
+      return;
+    }
+    if (picked && !fallback) fallback = picked;
+  }
+  if (fallback) {
+    showSearchHit(fallback);
+    return;
+  }
+  showSearchMiss(ADDRESS_SEARCH_MISS);
+}
+
+function bindAddressSearchUi(map, districts) {
+  addressSearch.map = map;
+  addressSearch.districts = districts || [];
+  const form = document.getElementById("addr-search");
+  const input = document.getElementById("addr-query");
+  const clearBtn = document.getElementById("addr-clear");
+  const micBtn = document.getElementById("addr-mic");
+  const closeBtn = document.getElementById("search-result-close");
+  if (!form || !input) return;
+  if (form.dataset.bound === "true") {
+    syncAddressSearchChrome();
+    return;
+  }
+  form.dataset.bound = "true";
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    runAddressSearch(input.value);
+  });
+  input.addEventListener("input", () => syncAddressSearchChrome());
+  if (clearBtn) {
+    clearBtn.addEventListener("click", () => {
+      input.value = "";
+      input.focus();
+      syncAddressSearchChrome();
+    });
+  }
+  if (micBtn) micBtn.addEventListener("click", () => startAddressListen());
+  if (closeBtn) closeBtn.addEventListener("click", () => clearAddressSearch({ keepQuery: true }));
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && addressSearch.view) clearAddressSearch({ keepQuery: true });
+  });
+  syncAddressSearchChrome();
+}
+
 function fillLegend(districts) {
   const list = document.getElementById("legend-list");
   if (!list) return;
@@ -1493,6 +2036,7 @@ function bindOpacityUi() {
 async function boot() {
   bindMenuUi();
   bindOpacityUi();
+  syncAddressSearchChrome();
   const mapEl = document.getElementById("map");
   const id = String(window.NAVER_CLIENT_ID || "").trim();
   if (!id) {
@@ -1570,6 +2114,7 @@ async function boot() {
   drawnCtl.map = map;
   naver.maps.Event.addListener(map, "click", (event) => handleMapClick(event));
   bindDrawUi();
+  bindAddressSearchUi(map, districts);
   await applyIncomingDongShare();
   renderDrawn();
   fitDistricts(map, bounds);
@@ -1606,6 +2151,8 @@ async function boot() {
   window.__dongZonesHidden = () => drawnZonesAreHidden(draw.zonesHidden, draw.polygons.length);
   window.__dongFillOpacity = fillOpacity;
   window.__dongFit = () => fitDistricts(map, bounds);
+  window.__dongSearch = addressSearch;
+  window.__dongRunSearch = (query) => runAddressSearch(query);
   window.__dongYeongtong2North = function () {
     map.setCenter(new naver.maps.LatLng(37.2506, 127.0532));
     map.setZoom(17);

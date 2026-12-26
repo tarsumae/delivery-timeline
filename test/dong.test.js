@@ -51,6 +51,22 @@ import {
   readDongShareHash,
   roundDongShareCoord,
   serializeDongSharePayload,
+  ADDRESS_SEARCH_MISS,
+  ADDRESS_SEARCH_ZOOM,
+  applyDongLegalAliases,
+  buildAddressSearchQueries,
+  deliveryGuForQuery,
+  districtContainingPoint,
+  geocodeStatusOk,
+  normalizeSpokenAddress,
+  pickBestGeocodeAddress,
+  queryHasCityPrefix,
+  requestedLotNumber,
+  searchResultView,
+  shortJibunAddress,
+  shortenDisplayAddress,
+  speechRecognitionSupported,
+  addressHasLotNumber,
 } from "../js/dong.js";
 import {
   DRAWN_POLYGONS_KEY,
@@ -828,4 +844,151 @@ test("dong zones can be copied as a compressed share link and imported from JSON
   const timelineSaved = storage.get(DRAWN_POLYGONS_KEY);
   assert.equal(saveDongDrawnPolygons(imported, [], store), true);
   assert.equal(storage.get(DRAWN_POLYGONS_KEY), timelineSaved);
+});
+
+test("dong map can search a jibun or road address and show the road name", async () => {
+  const html = await readFile(path.join(root, "dong.html"), "utf8");
+  const js = await readFile(path.join(root, "js/dong.js"), "utf8");
+  const css = await readFile(path.join(root, "css/dong.css"), "utf8");
+  const readme = await readFile(path.join(root, "README.md"), "utf8");
+  const timeline = await readFile(path.join(root, "js/timeline.js"), "utf8");
+  const index = await readFile(path.join(root, "index.html"), "utf8");
+
+  assert.match(html, /id="addr-search"/);
+  assert.match(html, /id="addr-query"/);
+  assert.match(html, /placeholder="지번·도로명 주소 검색"/);
+  assert.match(html, /id="addr-clear"/);
+  assert.match(html, /aria-label="입력 지우기"/);
+  assert.match(html, /id="addr-mic"/);
+  assert.match(html, /id="addr-submit"/);
+  assert.match(html, />검색</);
+  assert.match(html, /id="search-result"/);
+  assert.match(html, /id="search-road"/);
+  assert.match(html, /id="search-jibun"/);
+  assert.match(html, /id="search-dong-badge"/);
+  assert.match(html, /id="search-zone-badge"/);
+  assert.match(html, /id="search-result-close"/);
+  assert.match(html, /주소를 듣고 있어요/);
+  assert.match(html, /지번이나 도로명 주소를 입력하거나 마이크로 말하면/);
+  assert.match(html, /도로명 주소를 크게 보여 줍니다/);
+  assert.match(js, /submodules=geocoder/);
+  assert.match(js, /naver\.maps\.Service\.geocode/);
+  assert.match(js, /SpeechRecognition/);
+  assert.match(js, /webkitSpeechRecognition/);
+  assert.match(js, /ko-KR/);
+  assert.match(js, /ADDRESS_SEARCH_ZOOM = 17/);
+  assert.match(js, /normalizeSpokenAddress/);
+  assert.match(js, /buildAddressSearchQueries/);
+  assert.match(js, /pickBestGeocodeAddress/);
+  assert.match(js, /pointInRing/);
+  assert.match(js, /배송권역 밖/);
+  assert.match(js, /다시/);
+  assert.match(css, /\.addr-search/);
+  assert.match(css, /\.search-result/);
+  assert.match(css, /\.search-road/);
+  assert.match(css, /\.search-pin/);
+  assert.match(css, /left: calc\(60px \+ env\(safe-area-inset-left\)\)/);
+  assert.match(readme, /submodules=geocoder/);
+  assert.match(readme, /매탄1동 123 다시 4/);
+  assert.doesNotMatch(html, /TIMELINE_PASSWORD|password|비밀번호/);
+  assert.doesNotMatch(js, /주간|야간/);
+  assert.doesNotMatch(timeline, /addr-search|submodules=geocoder|normalizeSpokenAddress/);
+  assert.doesNotMatch(index, /addr-search|dong-address/);
+  assert.equal(ADDRESS_SEARCH_ZOOM, 17);
+  assert.equal(ADDRESS_SEARCH_MISS, "주소를 찾지 못했어요. 동 이름과 번지를 함께 입력해 보세요.");
+
+  assert.equal(normalizeSpokenAddress("매탄1동 123 다시 4"), "매탄1동 123-4");
+  assert.equal(normalizeSpokenAddress("인계동 1024의 5"), "인계동 1024-5");
+  assert.equal(normalizeSpokenAddress("원천동 71 - 1"), "원천동 71-1");
+  assert.equal(normalizeSpokenAddress("영통동 957-6"), "영통동 957-6");
+  assert.equal(normalizeSpokenAddress("  우만2동  55-1  "), "우만2동 55-1");
+  assert.equal(applyDongLegalAliases("매탄1동 123-4"), "매탄동 123-4");
+  assert.equal(applyDongLegalAliases("영통3동 10"), "영통동 10");
+  assert.equal(applyDongLegalAliases("우만2동 55-1"), "우만동 55-1");
+  assert.equal(applyDongLegalAliases("광교1동 1331"), "이의동 1331");
+  assert.equal(applyDongLegalAliases("광교2동 12"), "하동 12");
+  assert.equal(deliveryGuForQuery("인계동 1024-5"), "팔달구");
+  assert.equal(deliveryGuForQuery("우만2동 55-1"), "팔달구");
+  assert.equal(deliveryGuForQuery("매탄동 123-4"), "영통구");
+  assert.equal(queryHasCityPrefix("경기도 수원시 영통구 매탄동 1"), true);
+  assert.equal(queryHasCityPrefix("매탄동 123-4"), false);
+
+  const maetanQueries = buildAddressSearchQueries("매탄1동 123 다시 4");
+  assert.equal(maetanQueries[0], "경기도 수원시 영통구 매탄1동 123-4");
+  assert.ok(maetanQueries.includes("경기도 수원시 영통구 매탄동 123-4"));
+  const ingyeQueries = buildAddressSearchQueries("인계동 1024의 5");
+  assert.equal(ingyeQueries[0], "경기도 수원시 팔달구 인계동 1024-5");
+  const prefixed = buildAddressSearchQueries("경기도 수원시 영통구 원천동 71-1");
+  assert.deepEqual(prefixed, ["경기도 수원시 영통구 원천동 71-1"]);
+  assert.deepEqual(buildAddressSearchQueries(""), []);
+
+  assert.equal(
+    shortenDisplayAddress("경기도 수원시 영통구 동수원로537번길 40 아주아파트"),
+    "영통구 동수원로537번길 40 아주아파트"
+  );
+  assert.equal(shortJibunAddress("경기도 수원시 영통구 원천동 71-1"), "원천동 71-1");
+  assert.equal(shortJibunAddress("경기도 수원시 영통구 원천동 71-1 아주아파트"), "원천동 71-1");
+  assert.equal(requestedLotNumber("매탄동 123-4"), "123-4");
+  assert.equal(requestedLotNumber("매탄1동 123 다시 4"), "123-4");
+  assert.equal(requestedLotNumber("인계동 1024의 5"), "1024-5");
+  assert.equal(requestedLotNumber("동수원로537번길 40"), "40");
+  assert.equal(addressHasLotNumber({ jibunAddress: "경기도 수원시 영통구 원천동 71-1 아주아파트" }, "71-1"), true);
+  assert.equal(addressHasLotNumber({ jibunAddress: "경기도 수원시 영통구 매탄동 121-3" }, "123-4"), false);
+  assert.equal(geocodeStatusOk(200), true);
+  assert.equal(geocodeStatusOk("OK"), true);
+  assert.equal(speechRecognitionSupported({}), false);
+  assert.equal(speechRecognitionSupported({ webkitSpeechRecognition: function () {} }), true);
+
+  const geojson = JSON.parse(await readFile(path.join(root, "data/hjd_11.geojson"), "utf8"));
+  const districts = districtsFromGeoJSON(geojson);
+  const yeongtong2 = districts.find((d) => d.name === "영통2동");
+  assert.ok(yeongtong2 && yeongtong2.labelAt);
+  const inside = districtContainingPoint(yeongtong2.labelAt.lat, yeongtong2.labelAt.lon, districts);
+  assert.equal(inside && inside.name, "영통2동");
+  assert.equal(districtContainingPoint(37.5, 127.0, districts), null);
+
+  const insideItem = {
+    roadAddress: "경기도 수원시 영통구 청명로 1",
+    jibunAddress: "경기도 수원시 영통구 영통동 1",
+    x: String(yeongtong2.labelAt.lon),
+    y: String(yeongtong2.labelAt.lat),
+  };
+  const outsideItem = {
+    roadAddress: "서울특별시 중구 세종대로 1",
+    jibunAddress: "서울특별시 중구 태평로1가 1",
+    x: "126.9780",
+    y: "37.5665",
+  };
+  const picked = pickBestGeocodeAddress([outsideItem, insideItem], districts, "영통동 1");
+  assert.equal(picked.inside, true);
+  assert.equal(picked.item.jibunAddress, insideItem.jibunAddress);
+  assert.equal(
+    pickBestGeocodeAddress(
+      [{ jibunAddress: "경기도 수원시 영통구 매탄동 121-3", roadAddress: "경기도 수원시 영통구 매여울로10번길 14-15", x: "127.0476", y: "37.2714" }],
+      districts,
+      "매탄동 123-4"
+    ),
+    null
+  );
+
+  const view = searchResultView(picked, []);
+  assert.equal(view.ok, true);
+  assert.equal(view.road, "영통구 청명로 1");
+  assert.equal(view.jibun, "지번 영통동 1");
+  assert.equal(view.dongLabel, "영통2동");
+  assert.equal(view.zoneName, "");
+
+  const zoneRing = [
+    [yeongtong2.labelAt.lat - 0.002, yeongtong2.labelAt.lon - 0.002],
+    [yeongtong2.labelAt.lat - 0.002, yeongtong2.labelAt.lon + 0.002],
+    [yeongtong2.labelAt.lat + 0.002, yeongtong2.labelAt.lon + 0.002],
+    [yeongtong2.labelAt.lat + 0.002, yeongtong2.labelAt.lon - 0.002],
+  ];
+  const zoneView = searchResultView(picked, [{ id: "z1", name: "노원신(야)", ring: zoneRing }]);
+  assert.equal(zoneView.zoneName, "노원신(야)");
+
+  const outsidePicked = pickBestGeocodeAddress([outsideItem], districts, "서울 중구");
+  const outsideView = searchResultView(outsidePicked, []);
+  assert.equal(outsideView.dongLabel, "배송권역 밖");
+  assert.equal(searchResultView(null, []).miss, ADDRESS_SEARCH_MISS);
 });
