@@ -176,7 +176,28 @@ export function shortenDisplayAddress(address) {
 }
 
 export function shortJibunAddress(address) {
-  return shortenDisplayAddress(address).replace(/^(영통구|팔달구|권선구|장안구)\s*/, "").trim();
+  const text = shortenDisplayAddress(address).replace(/^(영통구|팔달구|권선구|장안구)\s*/, "").trim();
+  const lot = text.match(/^(.+?(?:동|리|가)\s*산?\s*\d+(?:-\d+)?)/);
+  return lot ? lot[1].replace(/\s+/g, " ").trim() : text;
+}
+
+export function requestedLotNumber(query) {
+  const text = normalizeSpokenAddress(query);
+  if (!text) return "";
+  const dongLot = text.match(/(?:[가-힣0-9]+(?:동|리|가))\s*산?\s*(\d+(?:-\d+)?)/);
+  if (dongLot) return dongLot[1];
+  const roadLot = text.match(/(?:로|길)\s+(\d+(?:-\d+)?)(?:\s|$)/);
+  if (roadLot) return roadLot[1];
+  const trailing = text.match(/(\d+(?:-\d+)?)\s*$/);
+  return trailing ? trailing[1] : "";
+}
+
+export function addressHasLotNumber(item, lot) {
+  const number = String(lot || "").trim();
+  if (!number) return true;
+  const hay = `${(item && item.jibunAddress) || ""} ${(item && item.roadAddress) || ""}`;
+  const escaped = number.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`(?:^|[^0-9])${escaped}(?:[^0-9]|$)`).test(hay);
 }
 
 export function geocodeAddressPoint(item) {
@@ -214,8 +235,10 @@ function queryDongHints(query) {
 }
 
 export function pickBestGeocodeAddress(addresses, districts, query) {
+  const lot = requestedLotNumber(query);
   const rows = [];
   for (const item of addresses || []) {
+    if (!addressHasLotNumber(item, lot)) continue;
     const point = geocodeAddressPoint(item);
     if (!point) continue;
     const district = districtContainingPoint(point.lat, point.lon, districts);

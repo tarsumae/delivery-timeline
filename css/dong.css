@@ -431,7 +431,7 @@ body.is-menu-open .addr-listen {
   z-index: 6;
   left: calc(8px + env(safe-area-inset-left));
   right: calc(8px + env(safe-area-inset-right));
-  bottom: calc(52px + env(safe-area-inset-bottom));
+  bottom: calc(64px + env(safe-area-inset-bottom));
   max-width: min(100%, 420px);
   padding: 12px 44px 12px 14px;
   border: 1px solid var(--line);
@@ -745,7 +745,7 @@ body.is-placing-label #map {
   }
   .search-result {
     max-width: none;
-    bottom: calc(56px + env(safe-area-inset-bottom));
+    bottom: calc(72px + env(safe-area-inset-bottom));
   }
   .menu-panel {
     width: min(280px, 50vw);

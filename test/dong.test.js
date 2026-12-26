@@ -61,10 +61,12 @@ import {
   normalizeSpokenAddress,
   pickBestGeocodeAddress,
   queryHasCityPrefix,
+  requestedLotNumber,
   searchResultView,
   shortJibunAddress,
   shortenDisplayAddress,
   speechRecognitionSupported,
+  addressHasLotNumber,
 } from "../js/dong.js";
 import {
   DRAWN_POLYGONS_KEY,
@@ -925,6 +927,13 @@ test("dong map can search a jibun or road address and show the road name", async
     "영통구 동수원로537번길 40 아주아파트"
   );
   assert.equal(shortJibunAddress("경기도 수원시 영통구 원천동 71-1"), "원천동 71-1");
+  assert.equal(shortJibunAddress("경기도 수원시 영통구 원천동 71-1 아주아파트"), "원천동 71-1");
+  assert.equal(requestedLotNumber("매탄동 123-4"), "123-4");
+  assert.equal(requestedLotNumber("매탄1동 123 다시 4"), "123-4");
+  assert.equal(requestedLotNumber("인계동 1024의 5"), "1024-5");
+  assert.equal(requestedLotNumber("동수원로537번길 40"), "40");
+  assert.equal(addressHasLotNumber({ jibunAddress: "경기도 수원시 영통구 원천동 71-1 아주아파트" }, "71-1"), true);
+  assert.equal(addressHasLotNumber({ jibunAddress: "경기도 수원시 영통구 매탄동 121-3" }, "123-4"), false);
   assert.equal(geocodeStatusOk(200), true);
   assert.equal(geocodeStatusOk("OK"), true);
   assert.equal(speechRecognitionSupported({}), false);
@@ -953,6 +962,14 @@ test("dong map can search a jibun or road address and show the road name", async
   const picked = pickBestGeocodeAddress([outsideItem, insideItem], districts, "영통동 1");
   assert.equal(picked.inside, true);
   assert.equal(picked.item.jibunAddress, insideItem.jibunAddress);
+  assert.equal(
+    pickBestGeocodeAddress(
+      [{ jibunAddress: "경기도 수원시 영통구 매탄동 121-3", roadAddress: "경기도 수원시 영통구 매여울로10번길 14-15", x: "127.0476", y: "37.2714" }],
+      districts,
+      "매탄동 123-4"
+    ),
+    null
+  );
 
   const view = searchResultView(picked, []);
   assert.equal(view.ok, true);
