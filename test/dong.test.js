@@ -67,6 +67,13 @@ import {
   shortenDisplayAddress,
   speechRecognitionSupported,
   addressHasLotNumber,
+  VOICE_SEARCH_NEGATIVE_TONES,
+  VOICE_SEARCH_POSITIVE_TONES,
+  encodeSilentWav,
+  encodeVoiceSearchToneWav,
+  speechErrorVoiceOutcome,
+  voiceSearchToneKind,
+  voiceSearchToneNotes,
 } from "../js/dong.js";
 import {
   DRAWN_POLYGONS_KEY,
@@ -991,4 +998,80 @@ test("dong map can search a jibun or road address and show the road name", async
   const outsideView = searchResultView(outsidePicked, []);
   assert.equal(outsideView.dongLabel, "배송권역 밖");
   assert.equal(searchResultView(null, []).miss, ADDRESS_SEARCH_MISS);
+});
+
+test("voice address search plays one distinct result tone and stays silent for typing", async () => {
+  const html = await readFile(path.join(root, "dong.html"), "utf8");
+  const js = await readFile(path.join(root, "js/dong.js"), "utf8");
+  const readme = await readFile(path.join(root, "README.md"), "utf8");
+  const timeline = await readFile(path.join(root, "js/timeline.js"), "utf8");
+  const index = await readFile(path.join(root, "index.html"), "utf8");
+
+  assert.match(html, /음성 검색 신호음/);
+  assert.match(html, /찾았을 때는 올라가는 소리, 못 찾거나 알아듣지 못했을 때는 내려가는 소리/);
+  assert.match(html, /키보드로 검색하거나 마이크를 다시 눌러 취소하면 소리가 나지 않습니다/);
+  assert.match(js, /unlockVoiceSearchAudio/);
+  assert.match(js, /AudioContext \|\| window\.webkitAudioContext/);
+  assert.match(js, /playsinline/);
+  assert.match(js, /suspendVoiceSearchAudioForMic/);
+  assert.match(js, /runAddressSearch\(said, \{ voice: true \}\)/);
+  assert.match(js, /runAddressSearch\(input\.value\)/);
+  assert.match(js, /settleVoiceSearchTone\("unrecognized"\)/);
+  assert.match(js, /finishVoice\("found"\)/);
+  assert.match(js, /finishVoice\("miss"\)/);
+  assert.match(js, /finishVoice\("failed"\)/);
+  assert.match(js, /voiceCancelled = true/);
+  assert.match(readme, /올라가는 짧은 신호음/);
+  assert.match(readme, /내려가는 짧은 신호음/);
+  assert.doesNotMatch(html, /TIMELINE_PASSWORD|password|비밀번호/);
+  assert.doesNotMatch(timeline, /unlockVoiceSearchAudio|voiceSearchToneKind|신호음/);
+  assert.doesNotMatch(index, /unlockVoiceSearchAudio|신호음/);
+
+  assert.equal(voiceSearchToneKind("found"), "positive");
+  assert.equal(voiceSearchToneKind("miss"), "negative");
+  assert.equal(voiceSearchToneKind("failed"), "negative");
+  assert.equal(voiceSearchToneKind("unrecognized"), "negative");
+  assert.equal(voiceSearchToneKind("cancelled"), "");
+  assert.equal(voiceSearchToneKind("keyboard"), "");
+  assert.equal(voiceSearchToneKind(""), "");
+  assert.equal(speechErrorVoiceOutcome("no-speech", false), "unrecognized");
+  assert.equal(speechErrorVoiceOutcome("network", false), "unrecognized");
+  assert.equal(speechErrorVoiceOutcome("aborted", false), "cancelled");
+  assert.equal(speechErrorVoiceOutcome("no-speech", true), "cancelled");
+
+  const positive = voiceSearchToneNotes("positive");
+  const negative = voiceSearchToneNotes("negative");
+  assert.equal(positive.length, 2);
+  assert.equal(negative.length, 2);
+  assert.ok(positive[1].freq > positive[0].freq);
+  assert.ok(negative[1].freq < negative[0].freq);
+  assert.ok(positive[0].freq > negative[0].freq);
+  assert.deepEqual(positive, VOICE_SEARCH_POSITIVE_TONES);
+  assert.deepEqual(negative, VOICE_SEARCH_NEGATIVE_TONES);
+  assert.deepEqual(voiceSearchToneNotes("cancelled"), []);
+
+  const upWav = encodeVoiceSearchToneWav("positive");
+  const downWav = encodeVoiceSearchToneWav("negative");
+  const silentWav = encodeSilentWav();
+  const header = (bytes) => String.fromCharCode(...bytes.slice(0, 4));
+  assert.equal(header(upWav), "RIFF");
+  assert.equal(header(downWav), "RIFF");
+  assert.equal(header(silentWav), "RIFF");
+  assert.ok(upWav.length > 44);
+  assert.ok(downWav.length > upWav.length);
+  assert.equal(encodeVoiceSearchToneWav("cancelled").length, 0);
+
+  const peak = (bytes) => {
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    let max = 0;
+    for (let offset = 44; offset + 1 < bytes.length; offset += 2) {
+      max = Math.max(max, Math.abs(view.getInt16(offset, true)));
+    }
+    return max;
+  };
+  assert.ok(peak(upWav) > 4000);
+  assert.ok(peak(downWav) > 4000);
+  assert.ok(peak(upWav) < 20000);
+  assert.ok(peak(downWav) < 20000);
+  assert.equal(peak(silentWav), 0);
 });

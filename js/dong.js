@@ -275,6 +275,122 @@ export function speechRecognitionCtor(root) {
   return host.SpeechRecognition || host.webkitSpeechRecognition || null;
 }
 
+export const VOICE_SEARCH_TONE_GAP_MS = 28;
+export const VOICE_SEARCH_POSITIVE_TONES = [
+  { freq: 880, durationMs: 90, gain: 0.26 },
+  { freq: 1319, durationMs: 140, gain: 0.28 },
+];
+export const VOICE_SEARCH_NEGATIVE_TONES = [
+  { freq: 494, durationMs: 120, gain: 0.28 },
+  { freq: 330, durationMs: 180, gain: 0.3 },
+];
+
+export function voiceSearchToneNotes(kind) {
+  const source = kind === "positive"
+    ? VOICE_SEARCH_POSITIVE_TONES
+    : kind === "negative"
+      ? VOICE_SEARCH_NEGATIVE_TONES
+      : [];
+  return source.map((note) => ({ ...note }));
+}
+
+export function voiceSearchToneKind(outcome) {
+  const value = String(outcome || "");
+  if (value === "found") return "positive";
+  if (value === "miss" || value === "failed" || value === "unrecognized") return "negative";
+  return "";
+}
+
+export function speechErrorVoiceOutcome(error, cancelled) {
+  if (cancelled) return "cancelled";
+  if (String(error || "") === "aborted") return "cancelled";
+  return "unrecognized";
+}
+
+function triangleSample(phase) {
+  const wrapped = phase - Math.floor(phase);
+  return wrapped < 0.5 ? 4 * wrapped - 1 : 3 - 4 * wrapped;
+}
+
+function writeAscii(view, offset, text) {
+  for (let i = 0; i < text.length; i += 1) view.setUint8(offset + i, text.charCodeAt(i));
+}
+
+export function encodeVoiceSearchToneWav(kind, sampleRate = 22050) {
+  const notes = voiceSearchToneNotes(kind);
+  const rate = Math.max(8000, Math.round(Number(sampleRate) || 22050));
+  if (!notes.length) return new Uint8Array();
+  const gapSamples = Math.round((VOICE_SEARCH_TONE_GAP_MS / 1000) * rate);
+  let totalSamples = 0;
+  for (let i = 0; i < notes.length; i += 1) {
+    totalSamples += Math.max(1, Math.round((notes[i].durationMs / 1000) * rate));
+    if (i < notes.length - 1) totalSamples += gapSamples;
+  }
+  const dataSize = totalSamples * 2;
+  const bytes = new Uint8Array(44 + dataSize);
+  const view = new DataView(bytes.buffer);
+  writeAscii(view, 0, "RIFF");
+  view.setUint32(4, 36 + dataSize, true);
+  writeAscii(view, 8, "WAVE");
+  writeAscii(view, 12, "fmt ");
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, 1, true);
+  view.setUint32(24, rate, true);
+  view.setUint32(28, rate * 2, true);
+  view.setUint16(32, 2, true);
+  view.setUint16(34, 16, true);
+  writeAscii(view, 36, "data");
+  view.setUint32(40, dataSize, true);
+
+  let offset = 44;
+  for (let n = 0; n < notes.length; n += 1) {
+    const note = notes[n];
+    const count = Math.max(1, Math.round((note.durationMs / 1000) * rate));
+    const attack = Math.max(1, Math.round(0.012 * rate));
+    const release = Math.max(1, Math.round(0.03 * rate));
+    const peak = Math.min(0.34, Math.max(0.08, Number(note.gain) || 0.26));
+    for (let i = 0; i < count; i += 1) {
+      let env = peak;
+      if (i < attack) env = peak * (i / attack);
+      else if (i > count - release) env = peak * ((count - i) / release);
+      const sample = triangleSample((note.freq * i) / rate) * env;
+      const clipped = Math.max(-1, Math.min(1, sample));
+      view.setInt16(offset, Math.round(clipped * 32767), true);
+      offset += 2;
+    }
+    if (n < notes.length - 1) {
+      for (let i = 0; i < gapSamples; i += 1) {
+        view.setInt16(offset, 0, true);
+        offset += 2;
+      }
+    }
+  }
+  return bytes;
+}
+
+export function encodeSilentWav(durationMs = 40, sampleRate = 22050) {
+  const rate = Math.max(8000, Math.round(Number(sampleRate) || 22050));
+  const samples = Math.max(1, Math.round((Math.max(1, Number(durationMs) || 40) / 1000) * rate));
+  const dataSize = samples * 2;
+  const bytes = new Uint8Array(44 + dataSize);
+  const view = new DataView(bytes.buffer);
+  writeAscii(view, 0, "RIFF");
+  view.setUint32(4, 36 + dataSize, true);
+  writeAscii(view, 8, "WAVE");
+  writeAscii(view, 12, "fmt ");
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, 1, true);
+  view.setUint32(24, rate, true);
+  view.setUint32(28, rate * 2, true);
+  view.setUint16(32, 2, true);
+  view.setUint16(34, 16, true);
+  writeAscii(view, 36, "data");
+  view.setUint32(40, dataSize, true);
+  return bytes;
+}
+
 export function searchResultView(picked, drawnPolygons) {
   if (!picked || !picked.item || !picked.point) {
     return {
@@ -1667,7 +1783,196 @@ const addressSearch = {
   seq: 0,
   listening: false,
   recognition: null,
+  voiceListen: false,
+  voiceCancelled: false,
+  voiceSettled: false,
+  toneSeq: -1,
 };
+
+const voiceAudio = {
+  ctx: null,
+  player: null,
+  unlocked: false,
+  urls: { silent: "", positive: "", negative: "" },
+};
+
+function audioContextCtor() {
+  if (typeof window === "undefined") return null;
+  return window.AudioContext || window.webkitAudioContext || null;
+}
+
+function wavBytesToUrl(bytes) {
+  if (typeof Blob !== "function" || typeof URL === "undefined" || typeof URL.createObjectURL !== "function") {
+    return "";
+  }
+  return URL.createObjectURL(new Blob([bytes], { type: "audio/wav" }));
+}
+
+function ensureVoiceToneUrls() {
+  if (!voiceAudio.urls.silent) voiceAudio.urls.silent = wavBytesToUrl(encodeSilentWav());
+  if (!voiceAudio.urls.positive) voiceAudio.urls.positive = wavBytesToUrl(encodeVoiceSearchToneWav("positive"));
+  if (!voiceAudio.urls.negative) voiceAudio.urls.negative = wavBytesToUrl(encodeVoiceSearchToneWav("negative"));
+}
+
+function unlockHtmlVoiceAudio() {
+  if (typeof Audio !== "function") return;
+  ensureVoiceToneUrls();
+  if (!voiceAudio.player) {
+    voiceAudio.player = new Audio();
+    voiceAudio.player.preload = "auto";
+    voiceAudio.player.setAttribute("playsinline", "true");
+  }
+  const player = voiceAudio.player;
+  player.muted = false;
+  player.volume = 0.86;
+  if (voiceAudio.urls.silent) player.src = voiceAudio.urls.silent;
+  const play = player.play();
+  if (play && typeof play.then === "function") {
+    play.then(() => {
+      try {
+        player.pause();
+        player.currentTime = 0;
+      } catch (err) {
+        // Unlock playback can fail after the silent clip ends.
+      }
+    }).catch(() => {});
+  }
+}
+
+function unlockWebVoiceAudio() {
+  const Ctor = audioContextCtor();
+  if (!Ctor) return;
+  if (!voiceAudio.ctx) voiceAudio.ctx = new Ctor();
+  const ctx = voiceAudio.ctx;
+  if (ctx.state === "suspended" && typeof ctx.resume === "function") {
+    ctx.resume().catch(() => {});
+  }
+  const buffer = ctx.createBuffer(1, 1, ctx.sampleRate || 22050);
+  const source = ctx.createBufferSource();
+  source.buffer = buffer;
+  source.connect(ctx.destination);
+  source.start(0);
+}
+
+function unlockVoiceSearchAudio() {
+  try {
+    unlockWebVoiceAudio();
+  } catch (err) {
+    // Search still works if Web Audio cannot start.
+  }
+  try {
+    unlockHtmlVoiceAudio();
+  } catch (err) {
+    // Search still works if HTML audio cannot start.
+  }
+  voiceAudio.unlocked = true;
+}
+
+function suspendVoiceSearchAudioForMic() {
+  try {
+    if (typeof navigator === "undefined" || !/Android/i.test(navigator.userAgent || "")) return;
+    const ctx = voiceAudio.ctx;
+    if (ctx && ctx.state === "running" && typeof ctx.suspend === "function") {
+      ctx.suspend().catch(() => {});
+    }
+  } catch (err) {
+    // Speech recognition should continue even if the audio context stays running.
+  }
+}
+
+function waitMs(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function resumeVoiceSearchAudio() {
+  const ctx = voiceAudio.ctx;
+  if (!ctx || typeof ctx.resume !== "function") return ctx;
+  if (ctx.state === "suspended" || ctx.state === "interrupted") {
+    try {
+      await ctx.resume();
+    } catch (err) {
+      return ctx;
+    }
+  }
+  return ctx;
+}
+
+function playWebVoiceSearchTone(kind) {
+  const ctx = voiceAudio.ctx;
+  const notes = voiceSearchToneNotes(kind);
+  if (!ctx || !notes.length || ctx.state !== "running") return false;
+  let when = ctx.currentTime + 0.02;
+  for (const note of notes) {
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    const duration = Math.max(0.05, note.durationMs / 1000);
+    const peak = Math.min(0.34, Math.max(0.08, Number(note.gain) || 0.26));
+    osc.type = "triangle";
+    osc.frequency.setValueAtTime(note.freq, when);
+    gain.gain.setValueAtTime(0.0001, when);
+    gain.gain.exponentialRampToValueAtTime(peak, when + 0.012);
+    gain.gain.exponentialRampToValueAtTime(0.0001, when + duration);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(when);
+    osc.stop(when + duration + 0.02);
+    when += duration + VOICE_SEARCH_TONE_GAP_MS / 1000;
+  }
+  return true;
+}
+
+async function playHtmlVoiceSearchTone(kind) {
+  ensureVoiceToneUrls();
+  const url = voiceAudio.urls[kind];
+  if (!url || typeof Audio !== "function") return false;
+  if (!voiceAudio.player) {
+    voiceAudio.player = new Audio();
+    voiceAudio.player.setAttribute("playsinline", "true");
+  }
+  const player = voiceAudio.player;
+  player.muted = false;
+  player.volume = 0.86;
+  player.src = url;
+  try {
+    await player.play();
+    return true;
+  } catch (err) {
+    return false;
+  }
+}
+
+async function playVoiceSearchToneNow(kind) {
+  if (kind !== "positive" && kind !== "negative") return;
+  await waitMs(90);
+  try {
+    await resumeVoiceSearchAudio();
+    if (playWebVoiceSearchTone(kind)) return;
+  } catch (err) {
+    // Fall through to the HTML audio clip.
+  }
+  try {
+    await playHtmlVoiceSearchTone(kind);
+  } catch (err) {
+    // A failed tone must never interrupt address search.
+  }
+}
+
+function playVoiceSearchTone(kind) {
+  Promise.resolve()
+    .then(() => playVoiceSearchToneNow(kind))
+    .catch(() => {});
+}
+
+function settleVoiceSearchTone(outcome, seq) {
+  const kind = voiceSearchToneKind(outcome);
+  if (!kind) return;
+  if (seq != null && seq !== addressSearch.seq) return;
+  if (seq != null && addressSearch.toneSeq === seq) return;
+  if (seq == null && addressSearch.voiceSettled) return;
+  if (seq != null) addressSearch.toneSeq = seq;
+  addressSearch.voiceSettled = true;
+  playVoiceSearchTone(kind);
+}
 
 function waitForGeocoder(timeoutMs = 4000) {
   return new Promise((resolve) => {
@@ -1826,6 +2131,7 @@ function showSearchHit(picked) {
 
 function clearAddressSearch(options = {}) {
   addressSearch.seq += 1;
+  addressSearch.voiceListen = false;
   stopAddressListen();
   clearSearchMarker();
   addressSearch.picked = null;
@@ -1875,54 +2181,85 @@ function startAddressListen() {
   const input = document.getElementById("addr-query");
   if (!Ctor || !input) return;
   if (addressSearch.listening) {
+    addressSearch.voiceCancelled = true;
+    addressSearch.voiceListen = false;
+    addressSearch.voiceSettled = true;
     stopAddressListen();
     return;
   }
+  unlockVoiceSearchAudio();
   const recognition = new Ctor();
   recognition.lang = "ko-KR";
   recognition.interimResults = false;
   recognition.maxAlternatives = 1;
   addressSearch.recognition = recognition;
   addressSearch.listening = true;
+  addressSearch.voiceListen = true;
+  addressSearch.voiceCancelled = false;
+  addressSearch.voiceSettled = false;
   syncAddressSearchChrome();
   recognition.onresult = (event) => {
     const result = event && event.results && event.results[0] && event.results[0][0];
     const said = result && result.transcript ? String(result.transcript).trim() : "";
+    const cancelled = addressSearch.voiceCancelled;
+    addressSearch.voiceListen = false;
     stopAddressListen();
+    if (cancelled) return;
     if (!said) {
       showSearchMiss(ADDRESS_SEARCH_MISS);
+      settleVoiceSearchTone("unrecognized");
       return;
     }
     input.value = said;
     syncAddressSearchChrome();
-    runAddressSearch(said);
+    runAddressSearch(said, { voice: true });
   };
-  recognition.onerror = () => {
+  recognition.onerror = (event) => {
+    const cancelled = addressSearch.voiceCancelled;
+    const outcome = speechErrorVoiceOutcome(event && event.error, cancelled);
+    const pending = addressSearch.voiceListen;
+    addressSearch.voiceListen = false;
     stopAddressListen();
+    if (!pending || cancelled) return;
+    settleVoiceSearchTone(outcome);
   };
   recognition.onend = () => {
+    const pending = addressSearch.voiceListen && addressSearch.recognition === recognition;
+    const cancelled = addressSearch.voiceCancelled;
     if (addressSearch.recognition === recognition) stopAddressListen();
+    if (!pending || cancelled || addressSearch.voiceSettled) return;
+    addressSearch.voiceListen = false;
+    settleVoiceSearchTone("unrecognized");
   };
   try {
     recognition.start();
+    suspendVoiceSearchAudioForMic();
   } catch (err) {
+    addressSearch.voiceListen = false;
     stopAddressListen();
+    settleVoiceSearchTone("failed");
   }
 }
 
-async function runAddressSearch(raw) {
+async function runAddressSearch(raw, options = {}) {
   const query = String(raw || "").trim();
+  const voice = !!options.voice;
   clearAddressSearch({ keepQuery: true });
   const seq = addressSearch.seq;
   setMenuOpen(false);
+  const finishVoice = (outcome) => {
+    if (voice) settleVoiceSearchTone(outcome, seq);
+  };
   if (!query) {
     showSearchMiss(ADDRESS_SEARCH_MISS);
+    finishVoice("miss");
     return;
   }
   const ready = await waitForGeocoder();
   if (seq !== addressSearch.seq) return;
   if (!ready) {
     showSearchMiss("주소 검색을 불러오지 못했습니다.");
+    finishVoice("failed");
     return;
   }
   const queries = buildAddressSearchQueries(query);
@@ -1936,15 +2273,18 @@ async function runAddressSearch(raw) {
     const picked = pickBestGeocodeAddress(collected, addressSearch.districts, query);
     if (picked && picked.inside) {
       showSearchHit(picked);
+      finishVoice("found");
       return;
     }
     if (picked && !fallback) fallback = picked;
   }
   if (fallback) {
     showSearchHit(fallback);
+    finishVoice("found");
     return;
   }
   showSearchMiss(ADDRESS_SEARCH_MISS);
+  finishVoice("miss");
 }
 
 function bindAddressSearchUi(map, districts) {
@@ -2153,6 +2493,8 @@ async function boot() {
   window.__dongFit = () => fitDistricts(map, bounds);
   window.__dongSearch = addressSearch;
   window.__dongRunSearch = (query) => runAddressSearch(query);
+  window.__dongUnlockVoiceAudio = () => unlockVoiceSearchAudio();
+  window.__dongPlayVoiceTone = (kind) => playVoiceSearchTone(kind);
   window.__dongYeongtong2North = function () {
     map.setCenter(new naver.maps.LatLng(37.2506, 127.0532));
     map.setZoom(17);
