@@ -428,7 +428,7 @@ export function searchResultView(picked, drawnPolygons) {
   return {
     ok: true,
     road,
-    jibun: jibunShort ? `지번 ${jibunShort}` : "",
+    jibun: jibunShort ? `지번) ${jibunShort}` : "",
     dongLabel: district ? (district.label || district.name) : "배송권역 밖",
     dongColor: district ? district.stroke : "#6F675F",
     zoneName: zone ? (String(zone.name || "").trim() || "그린 구역") : "",

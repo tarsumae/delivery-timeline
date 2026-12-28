@@ -899,6 +899,13 @@ test("dong map can search a jibun or road address and show the road name", async
   assert.match(css, /\.addr-search/);
   assert.match(css, /\.search-result/);
   assert.match(css, /\.search-road/);
+  assert.match(css, /\.search-jibun/);
+  assert.match(css, /--search-road-size:\s*clamp\(20px, 5\.6vw, 28px\)/);
+  assert.match(css, /font-size:\s*calc\(var\(--search-road-size\) \* 3 \/ 4\)/);
+  assert.match(css, /\.search-jibun \{[^}]*font-weight:\s*700/);
+  assert.match(css, /\.search-jibun \{[^}]*color:\s*var\(--muted\)/);
+  assert.doesNotMatch(css, /font-size:\s*calc\(var\(--search-road-size\) \* 2 \/ 3\)/);
+  assert.match(css, /--search-road-size:\s*20px/);
   assert.match(css, /\.search-pin/);
   assert.match(css, /left: calc\(60px \+ env\(safe-area-inset-left\)\)/);
   assert.match(readme, /submodules=geocoder/);
@@ -987,7 +994,7 @@ test("dong map can search a jibun or road address and show the road name", async
   const view = searchResultView(picked, []);
   assert.equal(view.ok, true);
   assert.equal(view.road, "영통구 청명로 1");
-  assert.equal(view.jibun, "지번 영통동 1");
+  assert.equal(view.jibun, "지번) 영통동 1");
   assert.equal(view.dongLabel, "영통2동");
   assert.equal(view.zoneName, "");
 

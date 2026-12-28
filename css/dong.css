@@ -427,6 +427,7 @@ body.is-menu-open .addr-listen {
 }
 
 .search-result {
+  --search-road-size: clamp(20px, 5.6vw, 28px);
   position: absolute;
   z-index: 6;
   left: calc(8px + env(safe-area-inset-left));
@@ -460,20 +461,23 @@ body.is-menu-open .addr-listen {
 
 .search-road {
   margin: 0;
-  font-size: clamp(20px, 5.6vw, 28px);
+  font-size: var(--search-road-size);
   font-weight: 900;
   line-height: 1.25;
   letter-spacing: -0.03em;
   color: var(--ink);
   word-break: keep-all;
+  overflow-wrap: anywhere;
 }
 
 .search-jibun {
   margin: 6px 0 0;
-  font-size: 13px;
+  font-size: calc(var(--search-road-size) * 3 / 4);
   font-weight: 700;
+  line-height: 1.35;
   color: var(--muted);
   word-break: keep-all;
+  overflow-wrap: anywhere;
 }
 
 .search-badges {
@@ -780,7 +784,7 @@ body.is-placing-label #map {
     width: 32px;
     min-width: 32px;
   }
-  .search-road { font-size: 20px; }
+  .search-result { --search-road-size: 20px; }
   .menu-panel {
     width: 50vw;
     max-width: 50vw;
