@@ -472,7 +472,7 @@ body.is-menu-open .addr-listen {
 
 .search-jibun {
   margin: 6px 0 0;
-  font-size: calc(var(--search-road-size) * 2 / 3);
+  font-size: calc(var(--search-road-size) * 3 / 4);
   font-weight: 700;
   line-height: 1.35;
   color: var(--muted);

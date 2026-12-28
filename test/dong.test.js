@@ -901,7 +901,10 @@ test("dong map can search a jibun or road address and show the road name", async
   assert.match(css, /\.search-road/);
   assert.match(css, /\.search-jibun/);
   assert.match(css, /--search-road-size:\s*clamp\(20px, 5\.6vw, 28px\)/);
-  assert.match(css, /font-size:\s*calc\(var\(--search-road-size\) \* 2 \/ 3\)/);
+  assert.match(css, /font-size:\s*calc\(var\(--search-road-size\) \* 3 \/ 4\)/);
+  assert.match(css, /\.search-jibun \{[^}]*font-weight:\s*700/);
+  assert.match(css, /\.search-jibun \{[^}]*color:\s*var\(--muted\)/);
+  assert.doesNotMatch(css, /font-size:\s*calc\(var\(--search-road-size\) \* 2 \/ 3\)/);
   assert.match(css, /--search-road-size:\s*20px/);
   assert.match(css, /\.search-pin/);
   assert.match(css, /left: calc\(60px \+ env\(safe-area-inset-left\)\)/);
