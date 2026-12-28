@@ -276,13 +276,19 @@ export function speechRecognitionCtor(root) {
 }
 
 export const VOICE_SEARCH_TONE_GAP_MS = 28;
+export const VOICE_SEARCH_TONE_ATTACK_MS = 12;
+export const VOICE_SEARCH_TONE_RELEASE_MS = 28;
+export const VOICE_SEARCH_TONE_MAX_PEAK = 0.92;
+export const VOICE_SEARCH_HTML_VOLUME = 1;
+export const VOICE_SEARCH_TONE_DELAY_MS = 90;
+export const VOICE_SEARCH_ANDROID_TONE_DELAY_MS = 320;
 export const VOICE_SEARCH_POSITIVE_TONES = [
-  { freq: 880, durationMs: 90, gain: 0.26 },
-  { freq: 1319, durationMs: 140, gain: 0.28 },
+  { freq: 880, durationMs: 90, gain: 0.86 },
+  { freq: 1319, durationMs: 140, gain: 0.88 },
 ];
 export const VOICE_SEARCH_NEGATIVE_TONES = [
-  { freq: 494, durationMs: 120, gain: 0.28 },
-  { freq: 330, durationMs: 180, gain: 0.3 },
+  { freq: 494, durationMs: 120, gain: 0.88 },
+  { freq: 330, durationMs: 180, gain: 0.9 },
 ];
 
 export function voiceSearchToneNotes(kind) {
@@ -305,6 +311,16 @@ export function speechErrorVoiceOutcome(error, cancelled) {
   if (cancelled) return "cancelled";
   if (String(error || "") === "aborted") return "cancelled";
   return "unrecognized";
+}
+
+export function voiceSearchTonePeak(gain) {
+  return Math.min(VOICE_SEARCH_TONE_MAX_PEAK, Math.max(0.08, Number(gain) || 0.86));
+}
+
+export function voiceSearchToneDelayMs(userAgent) {
+  return /Android/i.test(String(userAgent || ""))
+    ? VOICE_SEARCH_ANDROID_TONE_DELAY_MS
+    : VOICE_SEARCH_TONE_DELAY_MS;
 }
 
 function triangleSample(phase) {
@@ -347,9 +363,9 @@ export function encodeVoiceSearchToneWav(kind, sampleRate = 22050) {
   for (let n = 0; n < notes.length; n += 1) {
     const note = notes[n];
     const count = Math.max(1, Math.round((note.durationMs / 1000) * rate));
-    const attack = Math.max(1, Math.round(0.012 * rate));
-    const release = Math.max(1, Math.round(0.03 * rate));
-    const peak = Math.min(0.34, Math.max(0.08, Number(note.gain) || 0.26));
+    const attack = Math.max(1, Math.round((VOICE_SEARCH_TONE_ATTACK_MS / 1000) * rate));
+    const release = Math.max(1, Math.round((VOICE_SEARCH_TONE_RELEASE_MS / 1000) * rate));
+    const peak = voiceSearchTonePeak(note.gain);
     for (let i = 0; i < count; i += 1) {
       let env = peak;
       if (i < attack) env = peak * (i / attack);
@@ -1824,7 +1840,7 @@ function unlockHtmlVoiceAudio() {
   }
   const player = voiceAudio.player;
   player.muted = false;
-  player.volume = 0.86;
+  player.volume = VOICE_SEARCH_HTML_VOLUME;
   if (voiceAudio.urls.silent) player.src = voiceAudio.urls.silent;
   const play = player.play();
   if (play && typeof play.then === "function") {
@@ -1897,20 +1913,43 @@ async function resumeVoiceSearchAudio() {
   return ctx;
 }
 
+async function restoreVoiceSearchAudioAfterMic() {
+  const android = typeof navigator !== "undefined" && /Android/i.test(navigator.userAgent || "");
+  if (android && voiceAudio.ctx && typeof voiceAudio.ctx.close === "function") {
+    const previous = voiceAudio.ctx;
+    voiceAudio.ctx = null;
+    try {
+      await previous.close();
+    } catch (err) {
+      // A closed context can be replaced even if close() rejects.
+    }
+    try {
+      unlockWebVoiceAudio();
+    } catch (err) {
+      voiceAudio.ctx = previous;
+    }
+  }
+  return resumeVoiceSearchAudio();
+}
+
 function playWebVoiceSearchTone(kind) {
   const ctx = voiceAudio.ctx;
   const notes = voiceSearchToneNotes(kind);
   if (!ctx || !notes.length || ctx.state !== "running") return false;
   let when = ctx.currentTime + 0.02;
+  const attack = VOICE_SEARCH_TONE_ATTACK_MS / 1000;
+  const release = VOICE_SEARCH_TONE_RELEASE_MS / 1000;
   for (const note of notes) {
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     const duration = Math.max(0.05, note.durationMs / 1000);
-    const peak = Math.min(0.34, Math.max(0.08, Number(note.gain) || 0.26));
+    const peak = voiceSearchTonePeak(note.gain);
+    const sustainAt = Math.max(when + attack, when + duration - release);
     osc.type = "triangle";
     osc.frequency.setValueAtTime(note.freq, when);
     gain.gain.setValueAtTime(0.0001, when);
-    gain.gain.exponentialRampToValueAtTime(peak, when + 0.012);
+    gain.gain.exponentialRampToValueAtTime(peak, when + attack);
+    gain.gain.setValueAtTime(peak, sustainAt);
     gain.gain.exponentialRampToValueAtTime(0.0001, when + duration);
     osc.connect(gain);
     gain.connect(ctx.destination);
@@ -1931,7 +1970,7 @@ async function playHtmlVoiceSearchTone(kind) {
   }
   const player = voiceAudio.player;
   player.muted = false;
-  player.volume = 0.86;
+  player.volume = VOICE_SEARCH_HTML_VOLUME;
   player.src = url;
   try {
     await player.play();
@@ -1943,9 +1982,10 @@ async function playHtmlVoiceSearchTone(kind) {
 
 async function playVoiceSearchToneNow(kind) {
   if (kind !== "positive" && kind !== "negative") return;
-  await waitMs(90);
+  const userAgent = typeof navigator === "undefined" ? "" : navigator.userAgent;
+  await waitMs(voiceSearchToneDelayMs(userAgent));
   try {
-    await resumeVoiceSearchAudio();
+    await restoreVoiceSearchAudioAfterMic();
     if (playWebVoiceSearchTone(kind)) return;
   } catch (err) {
     // Fall through to the HTML audio clip.

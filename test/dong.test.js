@@ -67,13 +67,19 @@ import {
   shortenDisplayAddress,
   speechRecognitionSupported,
   addressHasLotNumber,
+  VOICE_SEARCH_ANDROID_TONE_DELAY_MS,
+  VOICE_SEARCH_HTML_VOLUME,
   VOICE_SEARCH_NEGATIVE_TONES,
   VOICE_SEARCH_POSITIVE_TONES,
+  VOICE_SEARCH_TONE_DELAY_MS,
+  VOICE_SEARCH_TONE_MAX_PEAK,
   encodeSilentWav,
   encodeVoiceSearchToneWav,
   speechErrorVoiceOutcome,
+  voiceSearchToneDelayMs,
   voiceSearchToneKind,
   voiceSearchToneNotes,
+  voiceSearchTonePeak,
 } from "../js/dong.js";
 import {
   DRAWN_POLYGONS_KEY,
@@ -1014,6 +1020,11 @@ test("voice address search plays one distinct result tone and stays silent for t
   assert.match(js, /AudioContext \|\| window\.webkitAudioContext/);
   assert.match(js, /playsinline/);
   assert.match(js, /suspendVoiceSearchAudioForMic/);
+  assert.match(js, /restoreVoiceSearchAudioAfterMic/);
+  assert.match(js, /gain\.gain\.setValueAtTime\(peak, sustainAt\)/);
+  assert.match(js, /player\.volume = VOICE_SEARCH_HTML_VOLUME/);
+  assert.doesNotMatch(js, /Math\.min\(0\.34/);
+  assert.doesNotMatch(js, /player\.volume = 0\.86/);
   assert.match(js, /runAddressSearch\(said, \{ voice: true \}\)/);
   assert.match(js, /runAddressSearch\(input\.value\)/);
   assert.match(js, /settleVoiceSearchTone\("unrecognized"\)/);
@@ -1043,9 +1054,25 @@ test("voice address search plays one distinct result tone and stays silent for t
   const negative = voiceSearchToneNotes("negative");
   assert.equal(positive.length, 2);
   assert.equal(negative.length, 2);
+  assert.equal(positive[0].freq, 880);
+  assert.equal(positive[1].freq, 1319);
+  assert.equal(negative[0].freq, 494);
+  assert.equal(negative[1].freq, 330);
+  assert.equal(positive[0].durationMs, 90);
+  assert.equal(positive[1].durationMs, 140);
+  assert.equal(negative[0].durationMs, 120);
+  assert.equal(negative[1].durationMs, 180);
   assert.ok(positive[1].freq > positive[0].freq);
   assert.ok(negative[1].freq < negative[0].freq);
   assert.ok(positive[0].freq > negative[0].freq);
+  assert.ok(positive.every((note) => note.gain >= 0.86));
+  assert.ok(negative.every((note) => note.gain >= 0.88));
+  assert.equal(voiceSearchTonePeak(0.88), 0.88);
+  assert.equal(voiceSearchTonePeak(1.4), VOICE_SEARCH_TONE_MAX_PEAK);
+  assert.equal(VOICE_SEARCH_HTML_VOLUME, 1);
+  assert.equal(voiceSearchToneDelayMs("Mozilla/5.0 (Linux; Android 14)"), VOICE_SEARCH_ANDROID_TONE_DELAY_MS);
+  assert.equal(voiceSearchToneDelayMs("Mozilla/5.0"), VOICE_SEARCH_TONE_DELAY_MS);
+  assert.ok(VOICE_SEARCH_ANDROID_TONE_DELAY_MS > VOICE_SEARCH_TONE_DELAY_MS);
   assert.deepEqual(positive, VOICE_SEARCH_POSITIVE_TONES);
   assert.deepEqual(negative, VOICE_SEARCH_NEGATIVE_TONES);
   assert.deepEqual(voiceSearchToneNotes("cancelled"), []);
@@ -1061,17 +1088,31 @@ test("voice address search plays one distinct result tone and stays silent for t
   assert.ok(downWav.length > upWav.length);
   assert.equal(encodeVoiceSearchToneWav("cancelled").length, 0);
 
-  const peak = (bytes) => {
+  const stats = (bytes) => {
     const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-    let max = 0;
+    let peak = 0;
+    let sumSq = 0;
+    let count = 0;
+    let clipped = 0;
     for (let offset = 44; offset + 1 < bytes.length; offset += 2) {
-      max = Math.max(max, Math.abs(view.getInt16(offset, true)));
+      const sample = view.getInt16(offset, true);
+      const abs = Math.abs(sample);
+      peak = Math.max(peak, abs);
+      sumSq += sample * sample;
+      count += 1;
+      if (abs >= 32767) clipped += 1;
     }
-    return max;
+    return { peak, rms: Math.sqrt(sumSq / Math.max(1, count)), clipped };
   };
-  assert.ok(peak(upWav) > 4000);
-  assert.ok(peak(downWav) > 4000);
-  assert.ok(peak(upWav) < 20000);
-  assert.ok(peak(downWav) < 20000);
-  assert.equal(peak(silentWav), 0);
+  const upStats = stats(upWav);
+  const downStats = stats(downWav);
+  assert.ok(upStats.peak > 26000);
+  assert.ok(downStats.peak > 27000);
+  assert.ok(upStats.peak < 31000);
+  assert.ok(downStats.peak < 31000);
+  assert.ok(upStats.rms > 12000);
+  assert.ok(downStats.rms > 13000);
+  assert.equal(upStats.clipped, 0);
+  assert.equal(downStats.clipped, 0);
+  assert.equal(stats(silentWav).peak, 0);
 });
