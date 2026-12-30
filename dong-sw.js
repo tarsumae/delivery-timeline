@@ -1,5 +1,6 @@
 /* Network-first service worker for dong.html only. Timeline pages and Naver Maps pass through. */
 const CACHE_NAME = "dong-pwa-network-first-v1";
+const CACHE_PREFIX = "dong-pwa-";
 const NAVER_HOST_RE = /(^|\.)(naver\.com|pstatic\.net|ntruss\.com|naver\.net)$/i;
 const DONG_ONLY_ASSET_RE =
   /\/(dong\.html|dong\.webmanifest|dong-sw\.js|css\/dong\.css|js\/dong\.js|js\/dong-pwa\.js|data\/hjd_11\.geojson|icons\/dong-(?:192|512|maskable-512)\.png)$/i;
@@ -32,8 +33,13 @@ function isTimelinePagePath(pathname) {
   );
 }
 
-function clientLooksLikeDong(referrer) {
-  return /dong\.html/i.test(String(referrer || ""));
+function requestComesFromDongApp(referrer) {
+  const value = String(referrer || "");
+  return /(?:^|\/)dong\.html(?:[?#]|$)/i.test(value) || /\/js\/dong(?:-pwa)?\.js(?:[?#]|$)/i.test(value);
+}
+
+function dongPwaCachesToDelete(keys) {
+  return (keys || []).filter((key) => String(key || "").startsWith(CACHE_PREFIX) && key !== CACHE_NAME);
 }
 
 function shouldHandleDongFetch(request) {
@@ -49,7 +55,7 @@ function shouldHandleDongFetch(request) {
   if (isTimelinePagePath(parsed.pathname)) return false;
   if (request.mode === "navigate") return isDongHtmlPath(parsed.pathname);
   if (DONG_ONLY_ASSET_RE.test(parsed.pathname)) return true;
-  if (DONG_SHARED_ASSET_RE.test(parsed.pathname)) return clientLooksLikeDong(request.referrer);
+  if (DONG_SHARED_ASSET_RE.test(parsed.pathname)) return requestComesFromDongApp(request.referrer);
   return false;
 }
 
@@ -80,7 +86,7 @@ self.addEventListener("activate", (event) => {
   event.waitUntil(
     (async () => {
       const keys = await caches.keys();
-      await Promise.all(keys.filter((key) => key !== CACHE_NAME).map((key) => caches.delete(key)));
+      await Promise.all(dongPwaCachesToDelete(keys).map((key) => caches.delete(key)));
       await self.clients.claim();
     })()
   );

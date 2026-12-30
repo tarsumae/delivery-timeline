@@ -7,14 +7,17 @@ import {
   DONG_INSTALL_HINT,
   DONG_INSTALL_LABEL,
   DONG_PWA_CACHE,
+  DONG_PWA_CACHE_PREFIX,
   DONG_PWA_NAME,
   DONG_PWA_SHORT_NAME,
   DONG_PWA_SW_PATH,
+  dongPwaCachesToDelete,
   isDongHtmlPath,
   isNaverMapsRequest,
   isStandaloneDisplay,
   isTimelinePagePath,
   networkFirstResponse,
+  requestComesFromDongApp,
   shouldHandleDongFetch,
   shouldShowInstallEntry,
 } from "../js/dong-pwa.js";
@@ -98,6 +101,10 @@ test("install entry lives in the hamburger menu and hides in standalone mode", a
   assert.match(css, /display-mode: standalone/);
   assert.match(css, /overscroll-behavior-y: none/);
   assert.match(css, /safe-area-inset-top/);
+  assert.match(html, /class="install-hint-phrase">‘홈 화면에 추가’/);
+  assert.match(html, /class="install-hint-phrase">‘앱 설치’/);
+  assert.match(css, /\.install-hint \{[^}]*word-break:\s*keep-all/);
+  assert.match(css, /\.install-hint-phrase \{[^}]*white-space:\s*nowrap/);
 
   assert.equal(DONG_INSTALL_LABEL, "홈 화면에 추가");
   assert.match(DONG_INSTALL_HINT, /홈 화면에 추가/);
@@ -136,7 +143,22 @@ test("dong service worker prefers the network and never traps an old version", a
   assert.match(pwa, /updateViaCache: "none"/);
   assert.match(pwa, /registration\.update/);
   assert.match(pwa, /cache: "no-store"/);
+  assert.doesNotMatch(pwa, /location\.reload/);
+  assert.doesNotMatch(pwa, /controllerchange/);
   assert.doesNotMatch(sw, /cache-first|stale-while-revalidate/i);
+  assert.match(sw, /dong-pwa-/);
+  assert.match(sw, /startsWith\(CACHE_PREFIX\)/);
+  assert.doesNotMatch(sw, /keys\.filter\(\(key\) => key !== CACHE_NAME\)/);
+  assert.equal(DONG_PWA_CACHE_PREFIX, "dong-pwa-");
+  assert.deepEqual(
+    dongPwaCachesToDelete([
+      "dong-pwa-network-first-v1",
+      "dong-pwa-network-first-v0",
+      "sandscram-v3",
+      "workbox-precache",
+    ]),
+    ["dong-pwa-network-first-v0"]
+  );
   assert.match(pages, /dong-sw\.js/);
   assert.match(pages, /dong\.webmanifest/);
 
@@ -268,7 +290,24 @@ test("service worker ignores Naver Maps, geocoder, and the timeline page", async
   assert.equal(
     shouldHandleDongFetch({
       url: "https://tarsumae.github.io/delivery-timeline/js/timeline.js",
+      referrer: "https://tarsumae.github.io/delivery-timeline/js/dong.js",
+      pageOrigin: PAGE_ORIGIN,
+    }),
+    true
+  );
+  assert.equal(requestComesFromDongApp("https://tarsumae.github.io/delivery-timeline/js/dong.js"), true);
+  assert.equal(
+    shouldHandleDongFetch({
+      url: "https://tarsumae.github.io/delivery-timeline/js/timeline.js",
       referrer: "https://tarsumae.github.io/delivery-timeline/",
+      pageOrigin: PAGE_ORIGIN,
+    }),
+    false
+  );
+  assert.equal(
+    shouldHandleDongFetch({
+      url: "https://tarsumae.github.io/delivery-timeline/js/timeline.js",
+      referrer: "https://tarsumae.github.io/delivery-timeline/js/app.js",
       pageOrigin: PAGE_ORIGIN,
     }),
     false
@@ -280,5 +319,13 @@ test("service worker ignores Naver Maps, geocoder, and the timeline page", async
       pageOrigin: PAGE_ORIGIN,
     }),
     false
+  );
+  assert.equal(
+    shouldHandleDongFetch({
+      url: "https://tarsumae.github.io/delivery-timeline/config.js",
+      referrer: DONG_URL,
+      pageOrigin: PAGE_ORIGIN,
+    }),
+    true
   );
 });

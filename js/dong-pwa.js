@@ -3,6 +3,7 @@
 export const DONG_PWA_NAME = "행정동 배송권역";
 export const DONG_PWA_SHORT_NAME = "배송권역";
 export const DONG_PWA_CACHE = "dong-pwa-network-first-v1";
+export const DONG_PWA_CACHE_PREFIX = "dong-pwa-";
 export const DONG_PWA_SW_PATH = "./dong-sw.js";
 export const DONG_INSTALL_LABEL = "홈 화면에 추가";
 export const DONG_INSTALL_HINT =
@@ -77,8 +78,21 @@ export function isDongSharedAssetPath(pathname) {
   return DONG_SHARED_ASSET_RE.test(String(pathname || ""));
 }
 
+export function requestComesFromDongApp(referrer) {
+  const value = String(referrer || "");
+  return /(?:^|\/)dong\.html(?:[?#]|$)/i.test(value) || /\/js\/dong(?:-pwa)?\.js(?:[?#]|$)/i.test(value);
+}
+
 export function clientLooksLikeDong(clientUrl, referrer) {
-  return /dong\.html/i.test(String(clientUrl || "")) || /dong\.html/i.test(String(referrer || ""));
+  return requestComesFromDongApp(clientUrl) || requestComesFromDongApp(referrer);
+}
+
+export function isDongPwaCacheName(name) {
+  return String(name || "").startsWith(DONG_PWA_CACHE_PREFIX);
+}
+
+export function dongPwaCachesToDelete(keys, current = DONG_PWA_CACHE) {
+  return (keys || []).filter((key) => isDongPwaCacheName(key) && key !== current);
 }
 
 export function shouldHandleDongFetch({
@@ -96,7 +110,7 @@ export function shouldHandleDongFetch({
   if (isTimelinePagePath(parsed.pathname)) return false;
   if (mode === "navigate") return isDongHtmlPath(parsed.pathname);
   if (isDongOnlyAssetPath(parsed.pathname)) return true;
-  if (isDongSharedAssetPath(parsed.pathname)) return clientLooksLikeDong("", referrer);
+  if (isDongSharedAssetPath(parsed.pathname)) return requestComesFromDongApp(referrer);
   return false;
 }
 
@@ -204,15 +218,6 @@ export function bindDongPwa(win = globalThis) {
         }
       })
       .catch(() => {});
-
-    let hadController = !!sw.controller;
-    sw.addEventListener("controllerchange", () => {
-      if (!hadController) {
-        hadController = true;
-        return;
-      }
-      win.location.reload();
-    });
   }
 
   return {

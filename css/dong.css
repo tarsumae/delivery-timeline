@@ -386,6 +386,12 @@ body.is-menu-open .addr-listen {
   line-height: 1.45;
   color: var(--ink);
   word-break: keep-all;
+  overflow-wrap: normal;
+  line-break: strict;
+}
+
+.install-hint-phrase {
+  white-space: nowrap;
 }
 
 .legend {
