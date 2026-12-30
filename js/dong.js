@@ -10,6 +10,7 @@ import {
   polygonAreaM2,
   ringCentroid as drawnRingCentroid,
 } from "./timeline.js";
+import { bindDongPwa } from "./dong-pwa.js";
 
 export const DISTRICT_ORDER = [
   "매탄1동",
@@ -2415,6 +2416,7 @@ function bindOpacityUi() {
 
 async function boot() {
   bindMenuUi();
+  bindDongPwa();
   bindOpacityUi();
   syncAddressSearchChrome();
   const mapEl = document.getElementById("map");

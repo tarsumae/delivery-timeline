@@ -117,9 +117,13 @@ test("dong page uses the Naver dynamic map and the existing public key path", as
   assert.match(html, /name="robots" content="noindex"/);
   assert.match(pages, /dong\.html/);
   assert.match(pages, /js\/dong\.js/);
+  assert.match(pages, /js\/dong-pwa\.js/);
   assert.match(pages, /js\/timeline\.js/);
   assert.match(pages, /css\/dong\.css/);
   assert.match(pages, /data\/hjd_11\.geojson/);
+  assert.match(pages, /dong\.webmanifest/);
+  assert.match(pages, /dong-sw\.js/);
+  assert.match(pages, /icons\/dong-192\.png/);
   assert.doesNotMatch(index, /dong\.html/);
   assert.doesNotMatch(plan, /dong\.html/);
 });
@@ -559,6 +563,8 @@ test("dong map keeps every control inside a closed hamburger menu", async () => 
   assert.match(html, /id="legend-list"/);
   assert.match(html, /id="draw-stop"/);
   assert.match(html, />그리기 종료</);
+  assert.match(html, /id="install-btn"/);
+  assert.match(html, />홈 화면에 추가</);
   assert.match(html, /<details class="usage">/);
   assert.match(html, />사용법</);
   assert.match(html, /메뉴에서 그리기를 누른 뒤 지도를 눌러 꼭짓점을 찍습니다/);
