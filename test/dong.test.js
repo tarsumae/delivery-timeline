@@ -107,6 +107,10 @@ test("dong page uses the Naver dynamic map and the existing public key path", as
   assert.match(js, /logoControl:\s*true/);
   assert.match(js, /mapDataControl:\s*true/);
   assert.match(js, /setSize/);
+  assert.match(js, /readDongViewportSize/);
+  assert.match(js, /bindDongMapResize/);
+  assert.match(js, /visualViewport/);
+  assert.match(js, /devicePosture/);
   assert.match(js, /zoom_changed/);
   assert.doesNotMatch(html, /timeline\.enc\.json/);
   assert.doesNotMatch(js, /timeline\.enc\.json/);
