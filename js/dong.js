@@ -1003,19 +1003,123 @@ function toNaverPath(ring) {
   return openRing(ring).map((p) => new naver.maps.LatLng(p.lat, p.lon));
 }
 
+export function readDongViewportSize(win = globalThis) {
+  const view = win || {};
+  const doc = view.document && view.document.documentElement;
+  const visual = view.visualViewport;
+  const width = Math.round(
+    (visual && visual.width) || view.innerWidth || (doc && doc.clientWidth) || 1
+  );
+  const height = Math.round(
+    (visual && visual.height) || view.innerHeight || (doc && doc.clientHeight) || 1
+  );
+  return { width: Math.max(1, width), height: Math.max(1, height) };
+}
+
+export function dongMapSizeChanged(previous, next, tolerance = 1) {
+  if (!next) return false;
+  if (!previous) return true;
+  return (
+    Math.abs(Number(previous.width) - Number(next.width)) > tolerance ||
+    Math.abs(Number(previous.height) - Number(next.height)) > tolerance
+  );
+}
+
+export function readNaverMapSize(map) {
+  if (!map || typeof map.getSize !== "function") return null;
+  const size = map.getSize();
+  if (!size) return null;
+  const width = Number(size.width ?? size._width);
+  const height = Number(size.height ?? size._height);
+  if (!width || !height) return null;
+  return { width, height };
+}
+
+function fillDongMapElement(mapEl) {
+  if (!mapEl || !mapEl.style) return;
+  mapEl.style.position = "absolute";
+  mapEl.style.inset = "0";
+  mapEl.style.left = "0";
+  mapEl.style.top = "0";
+  mapEl.style.right = "0";
+  mapEl.style.bottom = "0";
+  mapEl.style.width = "100%";
+  mapEl.style.height = "100%";
+}
+
 function mapSize(mapEl) {
+  const viewport = readDongViewportSize(typeof window !== "undefined" ? window : globalThis);
+  if (viewport.width > 1 && viewport.height > 1) {
+    return new naver.maps.Size(viewport.width, viewport.height);
+  }
   const rect = mapEl.getBoundingClientRect();
   return new naver.maps.Size(Math.max(1, Math.round(rect.width)), Math.max(1, Math.round(rect.height)));
 }
 
 function resizeMap(map, mapEl) {
   if (!map || !mapEl) return;
-  const width = Math.max(1, Math.round(mapEl.clientWidth || window.innerWidth));
-  const height = Math.max(1, Math.round(mapEl.clientHeight || window.innerHeight));
+  fillDongMapElement(mapEl);
+  const next = readDongViewportSize(window);
+  const current = readNaverMapSize(map);
+  if (!dongMapSizeChanged(current, next)) return;
+
+  const center = typeof map.getCenter === "function" ? map.getCenter() : null;
+  const zoom = typeof map.getZoom === "function" ? map.getZoom() : null;
   if (typeof map.setSize === "function") {
-    map.setSize(new naver.maps.Size(width, height));
+    map.setSize(new naver.maps.Size(next.width, next.height));
+  } else if (typeof map.autoResize === "function") {
+    map.autoResize();
   }
-  if (typeof map.autoResize === "function") map.autoResize();
+  if (center && typeof map.setCenter === "function") map.setCenter(center);
+  if (zoom != null && typeof map.setZoom === "function") map.setZoom(zoom);
+}
+
+function bindDongMapResize(map, mapEl) {
+  let frame = 0;
+  let lastViewport = readDongViewportSize(window);
+  const run = () => {
+    lastViewport = readDongViewportSize(window);
+    resizeMap(map, mapEl);
+  };
+  const schedule = () => {
+    if (frame) cancelAnimationFrame(frame);
+    frame = requestAnimationFrame(() => {
+      frame = 0;
+      run();
+      setTimeout(run, 60);
+      setTimeout(run, 240);
+      setTimeout(run, 600);
+    });
+  };
+
+  window.addEventListener("resize", schedule);
+  window.addEventListener("orientationchange", schedule);
+  window.addEventListener("pageshow", schedule);
+  window.addEventListener("focus", schedule);
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) schedule();
+  });
+  if (window.visualViewport) {
+    window.visualViewport.addEventListener("resize", schedule);
+    window.visualViewport.addEventListener("scroll", schedule);
+  }
+  if (window.screen && window.screen.orientation && typeof window.screen.orientation.addEventListener === "function") {
+    window.screen.orientation.addEventListener("change", schedule);
+  }
+  if (navigator.devicePosture && typeof navigator.devicePosture.addEventListener === "function") {
+    navigator.devicePosture.addEventListener("change", schedule);
+  }
+  if (typeof ResizeObserver === "function") {
+    new ResizeObserver(schedule).observe(document.documentElement);
+    if (document.body) new ResizeObserver(schedule).observe(document.body);
+  }
+  setInterval(() => {
+    const next = readDongViewportSize(window);
+    if (dongMapSizeChanged(lastViewport, next) || dongMapSizeChanged(readNaverMapSize(map), next)) {
+      schedule();
+    }
+  }, 300);
+  schedule();
 }
 
 function syncLabelVisibility(map, labels) {
@@ -2488,6 +2592,7 @@ async function boot() {
     }
   }
 
+  fillDongMapElement(mapEl);
   const map = new naver.maps.Map(mapEl, options);
   resizeMap(map, mapEl);
   const drawn = drawDistricts(map, districts, loadDongFillOpacity());
@@ -2503,18 +2608,7 @@ async function boot() {
   syncLabelVisibility(map, drawn.labels);
   hideNote();
 
-  const onResize = () => {
-    resizeMap(map, mapEl);
-  };
-  window.addEventListener("resize", onResize);
-  window.addEventListener("orientationchange", onResize);
-  if (window.visualViewport) {
-    window.visualViewport.addEventListener("resize", onResize);
-  }
-  if (typeof ResizeObserver === "function") {
-    new ResizeObserver(onResize).observe(document.documentElement);
-    new ResizeObserver(onResize).observe(mapEl);
-  }
+  bindDongMapResize(map, mapEl);
   naver.maps.Event.addListener(map, "zoom_changed", () => syncLabelVisibility(map, drawn.labels));
 
   const fitBtn = document.getElementById("fit-btn");
