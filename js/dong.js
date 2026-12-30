@@ -1003,16 +1003,19 @@ function toNaverPath(ring) {
   return openRing(ring).map((p) => new naver.maps.LatLng(p.lat, p.lon));
 }
 
-export function readDongViewportSize(win = globalThis) {
+export const DONG_MAP_RESIZE_RECHECKS_MS = [60, 240, 600];
+
+export function readDongLayoutSize(win = globalThis, mapEl = null) {
   const view = win || {};
   const doc = view.document && view.document.documentElement;
-  const visual = view.visualViewport;
-  const width = Math.round(
-    (visual && visual.width) || view.innerWidth || (doc && doc.clientWidth) || 1
-  );
-  const height = Math.round(
-    (visual && visual.height) || view.innerHeight || (doc && doc.clientHeight) || 1
-  );
+  let width = Math.round((doc && doc.clientWidth) || view.innerWidth || 1);
+  let height = Math.round((doc && doc.clientHeight) || view.innerHeight || 1);
+  if (mapEl) {
+    const containerWidth = Math.round(mapEl.clientWidth || 0);
+    const containerHeight = Math.round(mapEl.clientHeight || 0);
+    if (containerWidth > 1) width = containerWidth;
+    if (containerHeight > 1) height = containerHeight;
+  }
   return { width: Math.max(1, width), height: Math.max(1, height) };
 }
 
@@ -1048,9 +1051,10 @@ function fillDongMapElement(mapEl) {
 }
 
 function mapSize(mapEl) {
-  const viewport = readDongViewportSize(typeof window !== "undefined" ? window : globalThis);
-  if (viewport.width > 1 && viewport.height > 1) {
-    return new naver.maps.Size(viewport.width, viewport.height);
+  fillDongMapElement(mapEl);
+  const layout = readDongLayoutSize(typeof window !== "undefined" ? window : globalThis, mapEl);
+  if (layout.width > 1 && layout.height > 1) {
+    return new naver.maps.Size(layout.width, layout.height);
   }
   const rect = mapEl.getBoundingClientRect();
   return new naver.maps.Size(Math.max(1, Math.round(rect.width)), Math.max(1, Math.round(rect.height)));
@@ -1059,7 +1063,7 @@ function mapSize(mapEl) {
 function resizeMap(map, mapEl) {
   if (!map || !mapEl) return;
   fillDongMapElement(mapEl);
-  const next = readDongViewportSize(window);
+  const next = readDongLayoutSize(window, mapEl);
   const current = readNaverMapSize(map);
   if (!dongMapSizeChanged(current, next)) return;
 
@@ -1076,33 +1080,30 @@ function resizeMap(map, mapEl) {
 
 function bindDongMapResize(map, mapEl) {
   let frame = 0;
-  let lastViewport = readDongViewportSize(window);
+  let recheckTimers = [];
   const run = () => {
-    lastViewport = readDongViewportSize(window);
     resizeMap(map, mapEl);
+  };
+  const clearRechecks = () => {
+    for (const timer of recheckTimers) clearTimeout(timer);
+    recheckTimers = [];
   };
   const schedule = () => {
     if (frame) cancelAnimationFrame(frame);
+    clearRechecks();
     frame = requestAnimationFrame(() => {
       frame = 0;
       run();
-      setTimeout(run, 60);
-      setTimeout(run, 240);
-      setTimeout(run, 600);
+      recheckTimers = DONG_MAP_RESIZE_RECHECKS_MS.map((delay) => setTimeout(run, delay));
     });
   };
 
   window.addEventListener("resize", schedule);
   window.addEventListener("orientationchange", schedule);
   window.addEventListener("pageshow", schedule);
-  window.addEventListener("focus", schedule);
   document.addEventListener("visibilitychange", () => {
     if (!document.hidden) schedule();
   });
-  if (window.visualViewport) {
-    window.visualViewport.addEventListener("resize", schedule);
-    window.visualViewport.addEventListener("scroll", schedule);
-  }
   if (window.screen && window.screen.orientation && typeof window.screen.orientation.addEventListener === "function") {
     window.screen.orientation.addEventListener("change", schedule);
   }
@@ -1112,13 +1113,8 @@ function bindDongMapResize(map, mapEl) {
   if (typeof ResizeObserver === "function") {
     new ResizeObserver(schedule).observe(document.documentElement);
     if (document.body) new ResizeObserver(schedule).observe(document.body);
+    new ResizeObserver(schedule).observe(mapEl);
   }
-  setInterval(() => {
-    const next = readDongViewportSize(window);
-    if (dongMapSizeChanged(lastViewport, next) || dongMapSizeChanged(readNaverMapSize(map), next)) {
-      schedule();
-    }
-  }, 300);
   schedule();
 }
 
