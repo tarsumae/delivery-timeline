@@ -1,0 +1,34 @@
+{
+  "id": "./dong.html",
+  "name": "행정동 배송권역",
+  "short_name": "배송권역",
+  "description": "행정동 배송권역 지도와 주소 검색",
+  "lang": "ko",
+  "dir": "ltr",
+  "start_url": "./dong.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#F3EFE8",
+  "theme_color": "#231F1B",
+  "icons": [
+    {
+      "src": "./icons/dong-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./icons/dong-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./icons/dong-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

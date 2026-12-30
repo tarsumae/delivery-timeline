@@ -20,11 +20,37 @@ html, body {
   background: var(--paper);
   color: var(--ink);
   font-family: "Noto Sans KR", "SamsungOne", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+  overscroll-behavior: none;
+  overscroll-behavior-y: none;
 }
 
 body {
   overflow: hidden;
   overscroll-behavior: none;
+  overscroll-behavior-y: none;
+}
+
+html.is-standalone,
+html.is-standalone body {
+  height: 100%;
+  height: 100dvh;
+  min-height: 100dvh;
+  min-height: -webkit-fill-available;
+  overflow: hidden;
+  overscroll-behavior: none;
+  overscroll-behavior-y: none;
+}
+
+@media (display-mode: standalone), (display-mode: fullscreen), (display-mode: minimal-ui) {
+  html, body {
+    height: 100%;
+    height: 100dvh;
+    min-height: 100dvh;
+    min-height: -webkit-fill-available;
+    overflow: hidden;
+    overscroll-behavior: none;
+    overscroll-behavior-y: none;
+  }
 }
 
 button, input { font: inherit; color: inherit; }
@@ -330,6 +356,36 @@ body.is-menu-open .addr-listen {
   color: #fff;
   font-size: 14px;
   font-weight: 700;
+}
+
+.install-row {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+}
+
+#install-btn {
+  width: 100%;
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0 14px;
+  border: 1px solid #DDD6CC;
+  border-radius: 12px;
+  background: #fff;
+  font-size: 15px;
+  font-weight: 800;
+  color: var(--ink);
+  box-shadow: 0 2px 8px rgba(28, 25, 23, 0.08);
+}
+
+.install-hint {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.45;
+  color: var(--ink);
+  word-break: keep-all;
 }
 
 .legend {
@@ -799,6 +855,8 @@ body.is-placing-label #map {
   .opacity-step { font-size: 18px; }
   .legend li { font-size: 11px; min-height: 20px; }
   .usage li { font-size: 11px; }
+  #install-btn { font-size: 14px; }
+  .install-hint { font-size: 13px; }
   .draw-panel { padding: 6px; }
   .draw-colors { gap: 6px; }
   .share-banner {

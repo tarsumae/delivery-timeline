@@ -6,7 +6,14 @@
   <meta name="robots" content="noindex">
   <meta name="theme-color" content="#231F1B">
   <meta name="color-scheme" content="light">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="배송권역">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <title>행정동 배송권역</title>
+  <link rel="manifest" href="dong.webmanifest">
+  <link rel="apple-touch-icon" href="icons/dong-192.png">
+  <link rel="icon" type="image/png" sizes="192x192" href="icons/dong-192.png">
   <link rel="stylesheet" href="css/dong.css">
 </head>
 <body>
@@ -56,6 +63,10 @@
       <button id="draw-import-fab" type="button">가져오기</button>
       <input id="draw-import-file" type="file" accept="application/json,.json" hidden>
     </div>
+    <div id="install-row" class="install-row">
+      <button type="button" id="install-btn">홈 화면에 추가</button>
+      <p id="install-hint" class="install-hint" hidden>Chrome 메뉴(⋮)에서 ‘홈 화면에 추가’ 또는 ‘앱 설치’를 누르세요.</p>
+    </div>
     <section id="legend" class="legend">
       <h2>행정동</h2>
       <ul id="legend-list"></ul>
@@ -70,6 +81,7 @@
         <li><strong>배경 행정동 보기</strong> 숨기기/보이기로 그린 구역을 잠시 가릴 수 있고, − / + 버튼으로 행정동 색 진하기를 5%씩 조절합니다.</li>
         <li><strong>다른 기기로 옮기기</strong> PC에서 그린 구역은 <strong>링크 복사</strong>로 폰에서 바로 열 수 있습니다. 링크가 너무 길거나 백업이 필요하면 <strong>내보내기</strong>한 JSON을 다른 기기에서 <strong>가져오기</strong>하면 됩니다.</li>
         <li><strong>저장</strong> 그린 구역과 투명도는 본인 기기(브라우저)에 저장됩니다. 링크를 복사해 보내면 그 링크를 연 사람 화면에 그린 구역이 보입니다.</li>
+        <li><strong>홈 화면에 추가</strong> 메뉴의 <strong>홈 화면에 추가</strong>로 앱처럼 설치할 수 있습니다. 설치한 뒤에는 주소창 없이 바로 열립니다.</li>
       </ol>
     </details>
   </aside>
