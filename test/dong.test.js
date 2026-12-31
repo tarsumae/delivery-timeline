@@ -62,6 +62,7 @@ import {
   pickBestGeocodeAddress,
   queryHasCityPrefix,
   requestedLotNumber,
+  searchCopyText,
   searchResultView,
   shortJibunAddress,
   shortenDisplayAddress,
@@ -896,6 +897,18 @@ test("dong map can search a jibun or road address and show the road name", async
   assert.match(html, /id="search-dong-badge"/);
   assert.match(html, /id="search-zone-badge"/);
   assert.match(html, /id="search-result-close"/);
+  assert.match(html, /id="search-copy-road"/);
+  assert.match(html, />주소 복사</);
+  assert.match(html, /id="search-copy-jibun"/);
+  assert.match(html, />지번 복사</);
+  assert.match(html, /id="search-to-memo"/);
+  assert.match(html, />메모에 넣기</);
+  assert.match(html, />복사됨</);
+  assert.match(js, /copySearchAddress/);
+  assert.match(js, /copyTextToClipboard/);
+  assert.match(js, /execCommand\("copy"\)/);
+  assert.match(readme, /주소 복사/);
+  assert.match(readme, /복사됨/);
   assert.match(html, /주소를 듣고 있어요/);
   assert.match(html, /지번이나 도로명 주소를 입력하거나 마이크로 말하면/);
   assert.match(html, /도로명 주소를 크게 보여 줍니다/);
@@ -1026,6 +1039,9 @@ test("dong map can search a jibun or road address and show the road name", async
   const outsideView = searchResultView(outsidePicked, []);
   assert.equal(outsideView.dongLabel, "배송권역 밖");
   assert.equal(searchResultView(null, []).miss, ADDRESS_SEARCH_MISS);
+  assert.equal(searchCopyText(view, "road"), "경기도 수원시 영통구 청명로 1");
+  assert.equal(searchCopyText(view, "jibun"), "경기도 수원시 영통구 영통동 1");
+  assert.equal(searchCopyText(null, "road"), "");
 });
 
 test("voice address search plays one distinct result tone and stays silent for typing", async () => {

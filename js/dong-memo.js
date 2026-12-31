@@ -147,6 +147,17 @@ export function deleteDongMemo(memos, id) {
   return (memos || []).filter((memo) => memo && memo.id !== id);
 }
 
+export function addDongMemoText(text, storage) {
+  const value = String(text || "").trim();
+  if (!value) return loadDongMemos(storage);
+  const next = upsertDongMemo(loadDongMemos(storage), { text: value, pinned: false });
+  saveDongMemos(next, storage);
+  if (typeof window !== "undefined" && typeof window.__dongMemoReload === "function") {
+    window.__dongMemoReload();
+  }
+  return next;
+}
+
 export function memoExportContainsOnlyMemos(payload) {
   const text = typeof payload === "string" ? payload : JSON.stringify(payload || {});
   return !/dong-drawn-polygons|timeline\.enc|labelPos|fill-opacity/.test(text);
@@ -372,6 +383,10 @@ export function bindDongMemoUi(win = globalThis) {
   if (typeof win !== "undefined") {
     win.__dongMemos = () => memos.slice();
     win.__dongMemoOpen = () => open;
+    win.__dongMemoReload = () => {
+      memos = loadDongMemos();
+      if (open) render();
+    };
   }
   return { setOpen, persist };
 }

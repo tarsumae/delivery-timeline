@@ -721,6 +721,41 @@ body.is-menu-open .addr-listen {
   color: var(--muted);
   word-break: keep-all;
   overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.search-copy-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.search-copy-road,
+.search-copy-jibun,
+.search-to-memo {
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0 14px;
+  border: 1px solid #DDD6CC;
+  border-radius: 12px;
+  background: #fff;
+  font-size: 15px;
+  font-weight: 800;
+  color: var(--ink);
+}
+
+.search-copy-road {
+  background: var(--dark);
+  color: #fff;
+  border-color: var(--dark);
+}
+
+.search-copy-status {
+  margin: 8px 0 0;
+  font-size: 15px;
+  font-weight: 800;
+  color: #0F766E;
 }
 
 .search-badges {
