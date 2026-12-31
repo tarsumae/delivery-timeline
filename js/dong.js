@@ -11,6 +11,7 @@ import {
   ringCentroid as drawnRingCentroid,
 } from "./timeline.js";
 import { bindDongPwa } from "./dong-pwa.js";
+import { addDongMemoText, bindDongMemoUi } from "./dong-memo.js";
 
 export const DISTRICT_ORDER = [
   "매탄1동",
@@ -430,6 +431,8 @@ export function searchResultView(picked, drawnPolygons) {
     ok: true,
     road,
     jibun: jibunShort ? `지번) ${jibunShort}` : "",
+    copyRoad: roadFull || road,
+    copyJibun: jibunFull || jibunShort,
     dongLabel: district ? (district.label || district.name) : "배송권역 밖",
     dongColor: district ? district.stroke : "#6F675F",
     zoneName: zone ? (String(zone.name || "").trim() || "그린 구역") : "",
@@ -437,6 +440,12 @@ export function searchResultView(picked, drawnPolygons) {
     lat: picked.point.lat,
     lon: picked.point.lon,
   };
+}
+
+export function searchCopyText(view, kind = "road") {
+  if (!view || !view.ok) return "";
+  if (kind === "jibun") return String(view.copyJibun || view.jibun || "").replace(/^지번\)\s*/, "").trim();
+  return String(view.copyRoad || view.road || "").trim();
 }
 
 export function ringCentroid(ring) {
@@ -2183,23 +2192,36 @@ function syncSearchResultCard() {
   const dongBadge = document.getElementById("search-dong-badge");
   const zoneBadge = document.getElementById("search-zone-badge");
   const missEl = document.getElementById("search-miss");
+  const copyRow = document.getElementById("search-copy-row");
+  const copyJibunBtn = document.getElementById("search-copy-jibun");
+  const copyStatus = document.getElementById("search-copy-status");
   if (!card || !roadEl || !jibunEl || !badges || !dongBadge || !zoneBadge || !missEl) return;
   const view = addressSearch.view;
   const drawPanel = document.getElementById("draw-panel");
   const drawOpen = !!(drawPanel && !drawPanel.hidden);
   if (!view || drawOpen) {
     card.hidden = true;
+    if (typeof window !== "undefined" && typeof window.__dongMemoSearchResult === "function") {
+      window.__dongMemoSearchResult(false);
+    }
     return;
   }
   card.hidden = false;
+  if (typeof window !== "undefined" && typeof window.__dongMemoSearchResult === "function") {
+    window.__dongMemoSearchResult(true);
+  }
   if (!view.ok) {
     roadEl.hidden = true;
     jibunEl.hidden = true;
     badges.hidden = true;
+    if (copyRow) copyRow.hidden = true;
+    if (copyStatus) copyStatus.hidden = true;
     missEl.hidden = false;
     missEl.textContent = view.miss || ADDRESS_SEARCH_MISS;
     return;
   }
+  if (copyRow) copyRow.hidden = false;
+  if (copyJibunBtn) copyJibunBtn.hidden = !searchCopyText(view, "jibun");
   missEl.hidden = true;
   roadEl.hidden = false;
   roadEl.textContent = view.road;
@@ -2220,6 +2242,27 @@ function syncSearchResultCard() {
     zoneBadge.hidden = true;
     zoneBadge.textContent = "";
   }
+}
+
+function showSearchCopyStatus(message) {
+  const status = document.getElementById("search-copy-status");
+  if (!status) return;
+  status.hidden = false;
+  status.textContent = message;
+}
+
+async function copySearchAddress(kind) {
+  const text = searchCopyText(addressSearch.view, kind);
+  if (!text) return;
+  const copied = await copyTextToClipboard(text);
+  showSearchCopyStatus(copied ? "복사됨" : "복사하지 못했습니다");
+}
+
+function sendSearchAddressToMemo() {
+  const text = searchCopyText(addressSearch.view, "road") || searchCopyText(addressSearch.view, "jibun");
+  if (!text) return;
+  addDongMemoText(text);
+  showSearchCopyStatus("메모에 넣음");
 }
 
 function showSearchMiss(message) {
@@ -2456,6 +2499,14 @@ function bindAddressSearchUi(map, districts) {
   }
   if (micBtn) micBtn.addEventListener("click", () => startAddressListen());
   if (closeBtn) closeBtn.addEventListener("click", () => clearAddressSearch({ keepQuery: true }));
+  const copyRoadBtn = document.getElementById("search-copy-road");
+  const copyJibunBtn = document.getElementById("search-copy-jibun");
+  const jibunEl = document.getElementById("search-jibun");
+  const toMemoBtn = document.getElementById("search-to-memo");
+  if (copyRoadBtn) copyRoadBtn.addEventListener("click", () => copySearchAddress("road"));
+  if (copyJibunBtn) copyJibunBtn.addEventListener("click", () => copySearchAddress("jibun"));
+  if (jibunEl) jibunEl.addEventListener("click", () => copySearchAddress("jibun"));
+  if (toMemoBtn) toMemoBtn.addEventListener("click", () => sendSearchAddressToMemo());
   document.addEventListener("keydown", (event) => {
     if (event.key === "Escape" && addressSearch.view) clearAddressSearch({ keepQuery: true });
   });
@@ -2517,6 +2568,7 @@ function bindOpacityUi() {
 async function boot() {
   bindMenuUi();
   bindDongPwa();
+  bindDongMemoUi();
   bindOpacityUi();
   syncAddressSearchChrome();
   const mapEl = document.getElementById("map");
