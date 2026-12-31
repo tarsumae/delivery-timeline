@@ -16,6 +16,7 @@ import {
   loadDongMemoPanelOpen,
   loadDongMemos,
   memoExportContainsOnlyMemos,
+  applyDongMemoRestore,
   mergeDongMemoStores,
   parseDongMemos,
   saveDongMemoDraft,
@@ -59,6 +60,8 @@ test("dong memos stay on this device and stay out of shared polygon data", async
   assert.match(memoJs, /confirm/);
   assert.match(memoJs, /dong-memo-draft/);
   assert.match(memoJs, /__dongMemoSearchResult/);
+  assert.match(memoJs, /applyDongMemoRestore/);
+  assert.match(memoJs, /fitPanelAboveResult|maxHeight/);
   assert.doesNotMatch(memoJs, /fetch\(|XMLHttpRequest|sendBeacon/);
   assert.doesNotMatch(sw, /dong-memos|localStorage/);
   assert.match(pages, /js\/dong-memo\.js/);
@@ -127,4 +130,30 @@ test("dong memos stay on this device and stay out of shared polygon data", async
   assert.equal(isDongMemoBackup(JSON.stringify({ v: 1, polygons: [] })), false);
   assert.equal(saveDongMemoDraft("작성 중", store), true);
   assert.equal(loadDongMemoDraft(store), "작성 중");
+
+  const restored = applyDongMemoRestore(
+    {
+      memos: [
+        { id: "keep", text: "남김", pinned: false, createdAt: 1, updatedAt: 10 },
+        { id: "gone", text: "지울 메모", pinned: false, createdAt: 1, updatedAt: 11 },
+      ],
+      deleted: {},
+    },
+    { memos: [{ id: "keep", text: "남김", pinned: false, createdAt: 1, updatedAt: 10 }], deleted: {} },
+    40
+  );
+  assert.equal(restored.memos.length, 1);
+  assert.equal(restored.deleted.gone, 40);
+  const otherTab = mergeDongMemoStores(
+    {
+      memos: [
+        { id: "keep", text: "남김", pinned: false, createdAt: 1, updatedAt: 10 },
+        { id: "gone", text: "지울 메모", pinned: false, createdAt: 1, updatedAt: 11 },
+      ],
+      deleted: {},
+    },
+    restored
+  );
+  assert.equal(otherTab.memos.some((memo) => memo.id === "gone"), false);
+  assert.equal(otherTab.memos.some((memo) => memo.id === "keep"), true);
 });

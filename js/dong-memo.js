@@ -101,6 +101,21 @@ export function mergeDongMemoStores(left, right) {
   return { memos, deleted };
 }
 
+export function applyDongMemoRestore(currentStore, backupStore, now = Date.now()) {
+  const current = currentStore && Array.isArray(currentStore.memos) ? currentStore : parseDongMemoStore(currentStore);
+  const backup = backupStore && Array.isArray(backupStore.memos) ? backupStore : parseDongMemoStore(backupStore);
+  const keep = new Set((backup.memos || []).map((memo) => memo.id));
+  const deleted = { ...(backup.deleted || {}) };
+  for (const memo of current.memos || []) {
+    if (!memo || keep.has(memo.id)) continue;
+    deleted[memo.id] = Math.max(Number(deleted[memo.id]) || 0, Number(memo.updatedAt) || 0, now);
+  }
+  return {
+    memos: (backup.memos || []).map(normalizeDongMemo).filter(Boolean),
+    deleted,
+  };
+}
+
 export function loadDongMemoStore(storage) {
   const store = storeOf(storage);
   if (!store) return { memos: [], deleted: {} };
@@ -298,6 +313,23 @@ export function bindDongMemoUi(win = globalThis) {
     }, 80);
   };
 
+  const fitPanelAboveResult = () => {
+    if (!panel) return;
+    const card = doc.getElementById("search-result");
+    if (panel.hidden || !card || card.hidden) {
+      panel.style.maxHeight = "";
+      return;
+    }
+    const place = () => {
+      const cardTop = card.getBoundingClientRect().top;
+      const panelTop = panel.getBoundingClientRect().top;
+      const available = Math.floor(cardTop - panelTop - 8);
+      panel.style.maxHeight = `${Math.max(140, available)}px`;
+    };
+    place();
+    if (typeof win.requestAnimationFrame === "function") win.requestAnimationFrame(place);
+  };
+
   const applyOpen = () => {
     const visible = preferredOpen && !searchHidesPanel;
     open = visible;
@@ -308,6 +340,7 @@ export function bindDongMemoUi(win = globalThis) {
     }
     if (doc.body) doc.body.classList.toggle("is-memo-open", visible);
     if (visible) render();
+    fitPanelAboveResult();
   };
 
   const setOpen = (next) => {
@@ -443,9 +476,9 @@ export function bindDongMemoUi(win = globalThis) {
         return;
       }
       if (typeof win.confirm === "function" && !win.confirm(DONG_MEMO_RESTORE_CONFIRM)) return;
-      const imported = parseDongMemoStore(text);
-      memos = imported.memos;
-      deleted = imported.deleted;
+      const restored = applyDongMemoRestore(loadDongMemoStore(), parseDongMemoStore(text));
+      memos = restored.memos;
+      deleted = restored.deleted;
       saveDongMemoStore(memos, deleted);
       showStatus("");
       render();
@@ -525,6 +558,7 @@ export function bindDongMemoUi(win = globalThis) {
       searchHidesPanel = !!visible;
       applyOpen();
     };
+    win.__dongMemoFitPanel = fitPanelAboveResult;
   }
   return { setOpen, persist };
 }
