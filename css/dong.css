@@ -340,6 +340,185 @@ body.is-menu-open .addr-listen {
   color: var(--muted);
 }
 
+#memo-menu-btn {
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0 14px;
+  border: 1px solid #DDD6CC;
+  border-radius: 12px;
+  background: #fff;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.memo-toggle {
+  position: absolute;
+  top: calc(60px + env(safe-area-inset-top));
+  right: calc(8px + env(safe-area-inset-right));
+  z-index: 8;
+  min-width: 52px;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: rgba(255, 252, 248, 0.96);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.16);
+  font-size: 15px;
+  font-weight: 800;
+  color: var(--ink);
+}
+
+.memo-toggle[aria-expanded="true"] {
+  background: var(--dark);
+  color: #fff;
+  border-color: var(--dark);
+}
+
+.memo-panel {
+  position: absolute;
+  top: calc(112px + env(safe-area-inset-top));
+  right: calc(8px + env(safe-area-inset-right));
+  z-index: 8;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: min(380px, calc(100vw - 16px));
+  max-height: calc(100dvh - 128px - env(safe-area-inset-bottom));
+  overflow: auto;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: rgba(255, 252, 248, 0.98);
+  box-shadow: 0 8px 22px rgba(28, 25, 23, 0.18);
+}
+
+.memo-head h2 {
+  margin: 0;
+  font-size: 20px;
+  line-height: 1.3;
+}
+
+.memo-privacy {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.memo-search-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+}
+
+#memo-search,
+#memo-draft,
+.memo-text {
+  width: 100%;
+  border: 1.5px solid #D9D1C6;
+  border-radius: 12px;
+  background: #fff;
+  padding: 10px 12px;
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+#memo-search {
+  height: 44px;
+  padding: 0 12px;
+}
+
+#memo-draft,
+.memo-text {
+  min-height: 72px;
+  resize: vertical;
+  line-height: 1.4;
+}
+
+.memo-compose-actions,
+.memo-backup,
+.memo-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.memo-compose-actions button,
+.memo-backup button,
+.memo-pin,
+.memo-delete {
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0 12px;
+  border: 1px solid #DDD6CC;
+  border-radius: 12px;
+  background: #fff;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+#memo-add {
+  background: var(--dark);
+  color: #fff;
+  border-color: var(--dark);
+}
+
+.memo-mic[aria-pressed="true"] {
+  color: #fff;
+  background: #C62828;
+  border-color: #C62828;
+}
+
+.memo-listen {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 800;
+  color: #C62828;
+}
+
+.memo-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.memo-item {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #fff;
+}
+
+.memo-item.is-pinned {
+  box-shadow: 0 0 0 2px #A16207;
+}
+
+.memo-date {
+  flex: 1 1 auto;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.memo-delete { color: #9F1239; }
+
+.memo-empty {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--muted);
+}
+
 .menu-actions,
 .draw-launch {
   display: flex;

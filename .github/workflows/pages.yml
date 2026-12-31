@@ -29,7 +29,7 @@ jobs:
           mkdir -p _site/css _site/js _site/data _site/icons
           cp index.html dong.html config.js .nojekyll dong.webmanifest dong-sw.js _site/
           cp css/app.css css/dong.css _site/css/
-          cp js/crypto.js js/timeline.js js/app.js js/dong.js js/dong-pwa.js _site/js/
+          cp js/crypto.js js/timeline.js js/app.js js/dong.js js/dong-pwa.js js/dong-memo.js _site/js/
           cp data/timeline.enc.json data/hjd_11.geojson _site/data/
           cp icons/dong-192.png icons/dong-512.png icons/dong-maskable-512.png _site/icons/
           test ! -e _site/test

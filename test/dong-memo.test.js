@@ -1,0 +1,96 @@
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { test } from "node:test";
+import {
+  DONG_MEMO_PANEL_KEY,
+  DONG_MEMO_PRIVACY,
+  DONG_MEMOS_KEY,
+  deleteDongMemo,
+  filterDongMemos,
+  formatDongMemoDate,
+  loadDongMemoPanelOpen,
+  loadDongMemos,
+  memoExportContainsOnlyMemos,
+  parseDongMemos,
+  saveDongMemoPanelOpen,
+  saveDongMemos,
+  serializeDongMemos,
+  sortDongMemos,
+  upsertDongMemo,
+} from "../js/dong-memo.js";
+import { serializeDongDrawnPolygons, serializeDongSharePayload } from "../js/dong.js";
+
+const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
+
+test("dong memos stay on this device and stay out of shared polygon data", async () => {
+  const html = await readFile(path.join(root, "dong.html"), "utf8");
+  const memoJs = await readFile(path.join(root, "js/dong-memo.js"), "utf8");
+  const dongJs = await readFile(path.join(root, "js/dong.js"), "utf8");
+  const css = await readFile(path.join(root, "css/dong.css"), "utf8");
+  const sw = await readFile(path.join(root, "dong-sw.js"), "utf8");
+  const pages = await readFile(path.join(root, ".github/workflows/pages.yml"), "utf8");
+  const index = await readFile(path.join(root, "index.html"), "utf8");
+  const readme = await readFile(path.join(root, "README.md"), "utf8");
+
+  assert.match(html, /id="memo-menu-btn"/);
+  assert.match(html, /id="memo-toggle"/);
+  assert.match(html, /id="memo-panel"/);
+  assert.match(html, /메모는 이 폰에만 남습니다/);
+  assert.match(html, /id="memo-mic"/);
+  assert.match(html, /id="memo-export"/);
+  assert.match(html, /id="memo-import"/);
+  assert.doesNotMatch(html, />닫기</);
+  assert.doesNotMatch(html, /TIMELINE_PASSWORD|password|비밀번호/);
+  assert.match(dongJs, /bindDongMemoUi/);
+  assert.match(memoJs, /SpeechRecognition|webkitSpeechRecognition/);
+  assert.match(memoJs, /ko-KR/);
+  assert.match(memoJs, /delivery-timeline\.v1\.dong-memos/);
+  assert.doesNotMatch(memoJs, /fetch\(|XMLHttpRequest|sendBeacon/);
+  assert.doesNotMatch(sw, /dong-memos|localStorage/);
+  assert.match(pages, /js\/dong-memo\.js/);
+  assert.match(css, /\.memo-toggle/);
+  assert.match(css, /\.memo-panel/);
+  assert.match(css, /min-height: 44px/);
+  assert.match(css, /font-size: 16px/);
+  assert.match(readme, /이 폰에만 남/);
+  assert.doesNotMatch(index, /memo-panel|dong-memos|memo-toggle/);
+
+  assert.equal(DONG_MEMOS_KEY, "delivery-timeline.v1.dong-memos");
+  assert.equal(DONG_MEMO_PANEL_KEY, "delivery-timeline.v1.dong-memo-panel");
+  assert.equal(DONG_MEMO_PRIVACY, "메모는 이 폰에만 남습니다.");
+
+  const storage = new Map();
+  const store = {
+    getItem: (key) => storage.get(key) ?? null,
+    setItem: (key, value) => storage.set(key, value),
+  };
+  let memos = upsertDongMemo([], { id: "m1", text: "공동현관 비밀번호 아님, 경비실에 맡기기" }, 1000);
+  memos = upsertDongMemo(memos, { id: "m2", text: "101동 후문", pinned: true }, 2000);
+  memos = upsertDongMemo(memos, { id: "m1", text: "경비실에 맡기기", pinned: false }, 3000);
+  assert.equal(sortDongMemos(memos)[0].id, "m2");
+  assert.equal(sortDongMemos(memos)[1].text, "경비실에 맡기기");
+  assert.equal(filterDongMemos(memos, "후문").length, 1);
+  assert.equal(saveDongMemos(memos, store), true);
+  assert.equal(loadDongMemos(store).length, 2);
+  assert.equal(loadDongMemos(store).find((memo) => memo.id === "m1").text, "경비실에 맡기기");
+  assert.equal(saveDongMemoPanelOpen(true, store), true);
+  assert.equal(loadDongMemoPanelOpen(store), true);
+  assert.equal(storage.has(DONG_MEMOS_KEY), true);
+  assert.equal(deleteDongMemo(memos, "m1").length, 1);
+
+  const exported = serializeDongMemos(memos);
+  assert.equal(memoExportContainsOnlyMemos(exported), true);
+  assert.equal(parseDongMemos(exported).length, 2);
+  assert.match(formatDongMemoDate(Date.UTC(2026, 11, 31, 7, 5)), /월/);
+
+  const polygons = serializeDongDrawnPolygons([
+    { id: "z1", name: "매탄", ring: [[37.25, 127.05], [37.25, 127.06], [37.26, 127.055]] },
+  ]);
+  const share = serializeDongSharePayload([
+    { id: "z1", name: "매탄", ring: [[37.25, 127.05], [37.25, 127.06], [37.26, 127.055]] },
+  ]);
+  assert.doesNotMatch(polygons, /경비실|dong-memos|101동/);
+  assert.doesNotMatch(share, /경비실|dong-memos|101동/);
+});

@@ -11,6 +11,7 @@ import {
   ringCentroid as drawnRingCentroid,
 } from "./timeline.js";
 import { bindDongPwa } from "./dong-pwa.js";
+import { bindDongMemoUi } from "./dong-memo.js";
 
 export const DISTRICT_ORDER = [
   "매탄1동",
@@ -2517,6 +2518,7 @@ function bindOpacityUi() {
 async function boot() {
   bindMenuUi();
   bindDongPwa();
+  bindDongMemoUi();
   bindOpacityUi();
   syncAddressSearchChrome();
   const mapEl = document.getElementById("map");

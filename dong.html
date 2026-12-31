@@ -40,6 +40,29 @@
     <button type="submit" id="addr-submit" class="addr-submit">검색</button>
   </form>
   <p id="addr-listen" class="addr-listen" hidden>주소를 듣고 있어요</p>
+  <button type="button" id="memo-toggle" class="memo-toggle" aria-expanded="false" aria-controls="memo-panel" aria-label="메모 펼치기">메모</button>
+  <aside id="memo-panel" class="memo-panel" hidden>
+    <div class="memo-head">
+      <h2>메모</h2>
+    </div>
+    <p class="memo-privacy">메모는 이 폰에만 남습니다.</p>
+    <label class="memo-search-label" for="memo-search">메모 찾기</label>
+    <input id="memo-search" type="search" maxlength="40" placeholder="메모 찾기" enterkeyhint="search" autocomplete="off" spellcheck="false">
+    <div class="memo-compose">
+      <textarea id="memo-draft" maxlength="500" rows="3" placeholder="기억할 내용을 적거나 마이크로 말하세요" enterkeyhint="done"></textarea>
+      <div class="memo-compose-actions">
+        <button type="button" id="memo-mic" class="memo-mic" hidden aria-label="음성으로 메모 말하기" aria-pressed="false">마이크</button>
+        <button type="button" id="memo-add">추가</button>
+      </div>
+    </div>
+    <p id="memo-listen" class="memo-listen" hidden>메모를 듣고 있어요</p>
+    <ul id="memo-list" class="memo-list"></ul>
+    <div class="memo-backup">
+      <button type="button" id="memo-export">백업</button>
+      <button type="button" id="memo-import">복원</button>
+      <input id="memo-import-file" type="file" accept="application/json,.json" hidden>
+    </div>
+  </aside>
   <aside id="menu-panel" class="menu-panel" hidden>
     <div class="menu-head">
       <h1>행정동 배송권역</h1>
@@ -54,6 +77,7 @@
     </div>
     <div class="menu-actions">
       <button type="button" id="fit-btn">전체</button>
+      <button type="button" id="memo-menu-btn">메모</button>
     </div>
     <div class="draw-launch">
       <button id="draw-btn" type="button" aria-pressed="false">그리기</button>
@@ -82,6 +106,7 @@
         <li><strong>다른 기기로 옮기기</strong> PC에서 그린 구역은 <strong>링크 복사</strong>로 폰에서 바로 열 수 있습니다. 링크가 너무 길거나 백업이 필요하면 <strong>내보내기</strong>한 JSON을 다른 기기에서 <strong>가져오기</strong>하면 됩니다.</li>
         <li><strong>저장</strong> 그린 구역과 투명도는 본인 기기(브라우저)에 저장됩니다. 링크를 복사해 보내면 그 링크를 연 사람 화면에 그린 구역이 보입니다.</li>
         <li><strong>홈 화면에 추가</strong> 메뉴의 <strong>홈 화면에 추가</strong>로 앱처럼 설치할 수 있습니다. 설치한 뒤에는 주소창 없이 바로 열립니다.</li>
+        <li><strong>메모</strong> 메뉴의 <strong>메모</strong> 또는 오른쪽 위 <strong>메모</strong> 버튼으로 기억할 내용을 적습니다. 메모는 이 폰에만 남습니다.</li>
       </ol>
     </details>
   </aside>

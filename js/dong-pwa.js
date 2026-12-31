@@ -11,7 +11,7 @@ export const DONG_INSTALL_HINT =
 
 const NAVER_HOST_RE = /(^|\.)(naver\.com|pstatic\.net|ntruss\.com|naver\.net)$/i;
 const DONG_ONLY_ASSET_RE =
-  /\/(dong\.html|dong\.webmanifest|dong-sw\.js|css\/dong\.css|js\/dong\.js|js\/dong-pwa\.js|data\/hjd_11\.geojson|icons\/dong-(?:192|512|maskable-512)\.png)$/i;
+  /\/(dong\.html|dong\.webmanifest|dong-sw\.js|css\/dong\.css|js\/dong\.js|js\/dong-pwa\.js|js\/dong-memo\.js|data\/hjd_11\.geojson|icons\/dong-(?:192|512|maskable-512)\.png)$/i;
 const DONG_SHARED_ASSET_RE = /\/(config\.js|js\/timeline\.js)$/i;
 
 export function isStandaloneDisplay(win = globalThis) {
