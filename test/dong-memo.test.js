@@ -4,16 +4,21 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 import {
+  DONG_MEMO_DRAFT_KEY,
   DONG_MEMO_PANEL_KEY,
   DONG_MEMO_PRIVACY,
   DONG_MEMOS_KEY,
   deleteDongMemo,
   filterDongMemos,
   formatDongMemoDate,
+  isDongMemoBackup,
+  loadDongMemoDraft,
   loadDongMemoPanelOpen,
   loadDongMemos,
   memoExportContainsOnlyMemos,
+  mergeDongMemoStores,
   parseDongMemos,
+  saveDongMemoDraft,
   saveDongMemoPanelOpen,
   saveDongMemos,
   serializeDongMemos,
@@ -47,11 +52,20 @@ test("dong memos stay on this device and stay out of shared polygon data", async
   assert.match(memoJs, /SpeechRecognition|webkitSpeechRecognition/);
   assert.match(memoJs, /ko-KR/);
   assert.match(memoJs, /delivery-timeline\.v1\.dong-memos/);
+  assert.match(memoJs, /text\.value/);
+  assert.match(memoJs, /storage/);
+  assert.match(memoJs, /mergeDongMemoStores/);
+  assert.match(memoJs, /isDongMemoBackup/);
+  assert.match(memoJs, /confirm/);
+  assert.match(memoJs, /dong-memo-draft/);
+  assert.match(memoJs, /__dongMemoSearchResult/);
   assert.doesNotMatch(memoJs, /fetch\(|XMLHttpRequest|sendBeacon/);
   assert.doesNotMatch(sw, /dong-memos|localStorage/);
   assert.match(pages, /js\/dong-memo\.js/);
   assert.match(css, /\.memo-toggle/);
   assert.match(css, /\.memo-panel/);
+  assert.match(css, /right:\s*calc\(56px \+ env\(safe-area-inset-right\)\)/);
+  assert.match(css, /\.search-result \{[^}]*z-index:\s*9/);
   assert.match(css, /min-height: 44px/);
   assert.match(css, /font-size: 16px/);
   assert.match(readme, /이 폰에만 남/);
@@ -59,6 +73,7 @@ test("dong memos stay on this device and stay out of shared polygon data", async
 
   assert.equal(DONG_MEMOS_KEY, "delivery-timeline.v1.dong-memos");
   assert.equal(DONG_MEMO_PANEL_KEY, "delivery-timeline.v1.dong-memo-panel");
+  assert.equal(DONG_MEMO_DRAFT_KEY, "delivery-timeline.v1.dong-memo-draft");
   assert.equal(DONG_MEMO_PRIVACY, "메모는 이 폰에만 남습니다.");
 
   const storage = new Map();
@@ -93,4 +108,23 @@ test("dong memos stay on this device and stay out of shared polygon data", async
   ]);
   assert.doesNotMatch(polygons, /경비실|dong-memos|101동/);
   assert.doesNotMatch(share, /경비실|dong-memos|101동/);
+
+  const merged = mergeDongMemoStores(
+    { memos: [{ id: "m1", text: "이전", pinned: false, createdAt: 1, updatedAt: 10 }], deleted: {} },
+    { memos: [{ id: "m1", text: "새 내용", pinned: true, createdAt: 1, updatedAt: 20 }], deleted: {} }
+  );
+  assert.equal(merged.memos[0].text, "새 내용");
+  assert.equal(merged.memos[0].pinned, true);
+  const deletedMerge = mergeDongMemoStores(
+    { memos: [{ id: "m1", text: "새 내용", pinned: true, createdAt: 1, updatedAt: 20 }], deleted: {} },
+    { memos: [], deleted: { m1: 30 } }
+  );
+  assert.equal(deletedMerge.memos.length, 0);
+
+  assert.equal(isDongMemoBackup(exported), true);
+  assert.equal(isDongMemoBackup(polygons), false);
+  assert.equal(isDongMemoBackup("{"), false);
+  assert.equal(isDongMemoBackup(JSON.stringify({ v: 1, polygons: [] })), false);
+  assert.equal(saveDongMemoDraft("작성 중", store), true);
+  assert.equal(loadDongMemoDraft(store), "작성 중");
 });

@@ -2,8 +2,11 @@
 
 export const DONG_MEMOS_KEY = "delivery-timeline.v1.dong-memos";
 export const DONG_MEMO_PANEL_KEY = "delivery-timeline.v1.dong-memo-panel";
+export const DONG_MEMO_DRAFT_KEY = "delivery-timeline.v1.dong-memo-draft";
 export const DONG_MEMO_PRIVACY = "메모는 이 폰에만 남습니다.";
 export const DONG_MEMO_MAX_LENGTH = 500;
+export const DONG_MEMO_RESTORE_CONFIRM = "이 기기의 메모를 백업 파일로 바꿀까요?";
+export const DONG_MEMO_RESTORE_INVALID = "메모 백업 파일이 아닙니다.";
 
 function storeOf(storage) {
   if (storage !== undefined) return storage;
@@ -33,39 +36,117 @@ export function normalizeDongMemo(raw) {
   };
 }
 
-export function parseDongMemos(json) {
-  if (!json) return [];
+export function parseDongMemoStore(json) {
+  if (!json) return { memos: [], deleted: {} };
   try {
     const data = typeof json === "string" ? JSON.parse(json) : json;
     const rows = Array.isArray(data) ? data : data && Array.isArray(data.memos) ? data.memos : [];
-    return rows.map(normalizeDongMemo).filter(Boolean);
+    const deleted = {};
+    if (data && data.deleted && typeof data.deleted === "object" && !Array.isArray(data.deleted)) {
+      for (const [id, stamp] of Object.entries(data.deleted)) {
+        const when = Number(stamp);
+        if (id && when) deleted[id] = when;
+      }
+    }
+    return {
+      memos: rows.map(normalizeDongMemo).filter(Boolean),
+      deleted,
+    };
   } catch (err) {
-    return [];
+    return { memos: [], deleted: {} };
   }
 }
 
-export function serializeDongMemos(memos) {
+export function parseDongMemos(json) {
+  return parseDongMemoStore(json).memos;
+}
+
+export function serializeDongMemos(memos, deleted = {}) {
   return JSON.stringify({
     v: 1,
     memos: (memos || []).map(normalizeDongMemo).filter(Boolean),
+    deleted: deleted && typeof deleted === "object" ? deleted : {},
   });
 }
 
-export function loadDongMemos(storage) {
-  const store = storeOf(storage);
-  if (!store) return [];
+export function isDongMemoBackup(json) {
   try {
-    return parseDongMemos(store.getItem(DONG_MEMOS_KEY) || "");
+    const data = typeof json === "string" ? JSON.parse(json) : json;
+    if (!data || typeof data !== "object") return false;
+    const rows = Array.isArray(data) ? data : data.memos;
+    if (!Array.isArray(rows)) return false;
+    if (!Array.isArray(data) && data.v != null && Number(data.v) !== 1) return false;
+    if (!Array.isArray(data) && data.polygons) return false;
+    return rows.every((row) => row && typeof row === "object" && typeof row.text === "string");
   } catch (err) {
-    return [];
+    return false;
+  }
+}
+
+export function mergeDongMemoStores(left, right) {
+  const a = left && Array.isArray(left.memos) ? left : parseDongMemoStore(left);
+  const b = right && Array.isArray(right.memos) ? right : parseDongMemoStore(right);
+  const deleted = { ...(a.deleted || {}) };
+  for (const [id, stamp] of Object.entries(b.deleted || {})) {
+    deleted[id] = Math.max(Number(deleted[id]) || 0, Number(stamp) || 0);
+  }
+  const byId = new Map();
+  for (const memo of [...(a.memos || []), ...(b.memos || [])]) {
+    const row = normalizeDongMemo(memo);
+    if (!row) continue;
+    const prev = byId.get(row.id);
+    if (!prev || row.updatedAt >= prev.updatedAt) byId.set(row.id, row);
+  }
+  const memos = [...byId.values()].filter((memo) => !(deleted[memo.id] >= memo.updatedAt));
+  return { memos, deleted };
+}
+
+export function loadDongMemoStore(storage) {
+  const store = storeOf(storage);
+  if (!store) return { memos: [], deleted: {} };
+  try {
+    return parseDongMemoStore(store.getItem(DONG_MEMOS_KEY) || "");
+  } catch (err) {
+    return { memos: [], deleted: {} };
+  }
+}
+
+export function loadDongMemos(storage) {
+  return loadDongMemoStore(storage).memos;
+}
+
+export function saveDongMemoStore(memos, deleted = {}, storage) {
+  const store = storeOf(storage);
+  if (!store) return false;
+  try {
+    store.setItem(DONG_MEMOS_KEY, serializeDongMemos(memos, deleted));
+    return true;
+  } catch (err) {
+    return false;
   }
 }
 
 export function saveDongMemos(memos, storage) {
+  const current = loadDongMemoStore(storage);
+  const merged = mergeDongMemoStores(current, { memos, deleted: current.deleted });
+  return saveDongMemoStore(merged.memos, merged.deleted, storage);
+}
+
+export function loadDongMemoDraft(storage) {
+  const store = storeOf(storage);
+  if (!store) return "";
+  try {
+    return String(store.getItem(DONG_MEMO_DRAFT_KEY) || "").slice(0, DONG_MEMO_MAX_LENGTH);
+  } catch (err) {
+    return "";
+  }
+}
+
+export function saveDongMemoDraft(text, storage) {
   const store = storeOf(storage);
   if (!store) return false;
   try {
-    store.setItem(DONG_MEMOS_KEY, serializeDongMemos(memos));
+    store.setItem(DONG_MEMO_DRAFT_KEY, String(text || "").slice(0, DONG_MEMO_MAX_LENGTH));
     return true;
   } catch (err) {
     return false;
@@ -150,8 +231,9 @@ export function deleteDongMemo(memos, id) {
 export function addDongMemoText(text, storage) {
   const value = String(text || "").trim();
   if (!value) return loadDongMemos(storage);
-  const next = upsertDongMemo(loadDongMemos(storage), { text: value, pinned: false });
-  saveDongMemos(next, storage);
+  const current = loadDongMemoStore(storage);
+  const next = upsertDongMemo(current.memos, { text: value, pinned: false });
+  saveDongMemoStore(next, current.deleted, storage);
   if (typeof window !== "undefined" && typeof window.__dongMemoReload === "function") {
     window.__dongMemoReload();
   }
@@ -184,14 +266,30 @@ export function bindDongMemoUi(win = globalThis) {
   const exportBtn = doc.getElementById("memo-export");
   const importBtn = doc.getElementById("memo-import");
   const importFile = doc.getElementById("memo-import-file");
+  const statusEl = doc.getElementById("memo-status");
 
-  let memos = loadDongMemos();
-  let open = loadDongMemoPanelOpen();
+  let store = loadDongMemoStore();
+  let memos = store.memos;
+  let deleted = store.deleted;
+  let preferredOpen = loadDongMemoPanelOpen();
+  let open = preferredOpen;
+  let searchHidesPanel = false;
   let query = "";
   let recognition = null;
   let saveTimer = 0;
 
-  const persist = () => saveDongMemos(memos);
+  const showStatus = (message) => {
+    if (!statusEl) return;
+    statusEl.hidden = !message;
+    statusEl.textContent = message || "";
+  };
+
+  const persist = () => {
+    const merged = mergeDongMemoStores(loadDongMemoStore(), { memos, deleted });
+    memos = merged.memos;
+    deleted = merged.deleted;
+    saveDongMemoStore(memos, deleted);
+  };
   const schedulePersist = () => {
     if (saveTimer) win.clearTimeout(saveTimer);
     saveTimer = win.setTimeout(() => {
@@ -200,16 +298,23 @@ export function bindDongMemoUi(win = globalThis) {
     }, 80);
   };
 
-  const setOpen = (next) => {
-    open = !!next;
-    panel.hidden = !open;
+  const applyOpen = () => {
+    const visible = preferredOpen && !searchHidesPanel;
+    open = visible;
+    panel.hidden = !visible;
     if (toggle) {
-      toggle.setAttribute("aria-expanded", open ? "true" : "false");
-      toggle.setAttribute("aria-label", open ? "메모 접기" : "메모 펼치기");
+      toggle.setAttribute("aria-expanded", visible ? "true" : "false");
+      toggle.setAttribute("aria-label", visible ? "메모 접기" : "메모 펼치기");
     }
-    if (doc.body) doc.body.classList.toggle("is-memo-open", open);
-    saveDongMemoPanelOpen(open);
-    if (open) render();
+    if (doc.body) doc.body.classList.toggle("is-memo-open", visible);
+    if (visible) render();
+  };
+
+  const setOpen = (next) => {
+    preferredOpen = !!next;
+    saveDongMemoPanelOpen(preferredOpen);
+    if (preferredOpen) searchHidesPanel = false;
+    applyOpen();
   };
 
   const render = () => {
@@ -251,7 +356,13 @@ export function bindDongMemoUi(win = globalThis) {
       pin.setAttribute("aria-pressed", memo.pinned ? "true" : "false");
       pin.textContent = memo.pinned ? "고정됨" : "고정";
       pin.addEventListener("click", () => {
-        memos = upsertDongMemo(memos, { id: memo.id, text: memo.text, pinned: !memo.pinned });
+        persist();
+        const latest = memos.find((row) => row.id === memo.id) || memo;
+        memos = upsertDongMemo(memos, {
+          id: memo.id,
+          text: text.value,
+          pinned: !latest.pinned,
+        });
         persist();
         render();
       });
@@ -260,7 +371,9 @@ export function bindDongMemoUi(win = globalThis) {
       del.className = "memo-delete";
       del.textContent = "지우기";
       del.addEventListener("click", () => {
+        persist();
         memos = deleteDongMemo(memos, memo.id);
+        deleted = { ...deleted, [memo.id]: Date.now() };
         persist();
         render();
       });
@@ -273,9 +386,11 @@ export function bindDongMemoUi(win = globalThis) {
   const addMemo = (text) => {
     const value = String(text || "").trim();
     if (!value) return;
+    persist();
     memos = upsertDongMemo(memos, { text: value, pinned: false });
     persist();
     if (draftEl) draftEl.value = "";
+    saveDongMemoDraft("");
     render();
   };
 
@@ -289,6 +404,8 @@ export function bindDongMemoUi(win = globalThis) {
   }
   if (addBtn) addBtn.addEventListener("click", () => addMemo(draftEl && draftEl.value));
   if (draftEl) {
+    draftEl.value = loadDongMemoDraft();
+    draftEl.addEventListener("input", () => saveDongMemoDraft(draftEl.value));
     draftEl.addEventListener("keydown", (event) => {
       if (event.key === "Enter" && !event.shiftKey) {
         event.preventDefault();
@@ -321,10 +438,16 @@ export function bindDongMemoUi(win = globalThis) {
       importFile.value = "";
       if (!file) return;
       const text = await file.text();
-      const imported = parseDongMemos(text);
-      if (!imported.length && text.trim()) return;
-      memos = imported;
-      persist();
+      if (!isDongMemoBackup(text)) {
+        showStatus(DONG_MEMO_RESTORE_INVALID);
+        return;
+      }
+      if (typeof win.confirm === "function" && !win.confirm(DONG_MEMO_RESTORE_CONFIRM)) return;
+      const imported = parseDongMemoStore(text);
+      memos = imported.memos;
+      deleted = imported.deleted;
+      saveDongMemoStore(memos, deleted);
+      showStatus("");
       render();
     });
   }
@@ -348,6 +471,7 @@ export function bindDongMemoUi(win = globalThis) {
         if (!said) return;
         if (draftEl && doc.activeElement === draftEl) {
           draftEl.value = `${draftEl.value} ${said}`.trim();
+          saveDongMemoDraft(draftEl.value);
         } else {
           addMemo(said);
         }
@@ -372,20 +496,34 @@ export function bindDongMemoUi(win = globalThis) {
       win.clearTimeout(saveTimer);
       saveTimer = 0;
     }
+    if (draftEl) saveDongMemoDraft(draftEl.value);
     persist();
   };
   win.addEventListener("pagehide", flush);
   doc.addEventListener("visibilitychange", () => {
     if (doc.hidden) flush();
   });
+  win.addEventListener("storage", (event) => {
+    if (!event || event.key !== DONG_MEMOS_KEY) return;
+    const merged = mergeDongMemoStores({ memos, deleted }, loadDongMemoStore());
+    memos = merged.memos;
+    deleted = merged.deleted;
+    if (open) render();
+  });
 
-  setOpen(open);
+  applyOpen();
   if (typeof win !== "undefined") {
     win.__dongMemos = () => memos.slice();
     win.__dongMemoOpen = () => open;
     win.__dongMemoReload = () => {
-      memos = loadDongMemos();
+      const merged = mergeDongMemoStores({ memos, deleted }, loadDongMemoStore());
+      memos = merged.memos;
+      deleted = merged.deleted;
       if (open) render();
+    };
+    win.__dongMemoSearchResult = (visible) => {
+      searchHidesPanel = !!visible;
+      applyOpen();
     };
   }
   return { setOpen, persist };

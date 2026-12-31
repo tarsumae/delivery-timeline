@@ -2201,9 +2201,15 @@ function syncSearchResultCard() {
   const drawOpen = !!(drawPanel && !drawPanel.hidden);
   if (!view || drawOpen) {
     card.hidden = true;
+    if (typeof window !== "undefined" && typeof window.__dongMemoSearchResult === "function") {
+      window.__dongMemoSearchResult(false);
+    }
     return;
   }
   card.hidden = false;
+  if (typeof window !== "undefined" && typeof window.__dongMemoSearchResult === "function") {
+    window.__dongMemoSearchResult(true);
+  }
   if (!view.ok) {
     roadEl.hidden = true;
     jibunEl.hidden = true;
