@@ -435,7 +435,9 @@ body.is-menu-open .addr-listen {
 }
 
 #memo-search {
+  flex: 0 0 44px;
   height: 44px;
+  min-height: 44px;
   padding: 0 12px;
 }
 

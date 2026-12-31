@@ -18,6 +18,7 @@ import {
   memoExportContainsOnlyMemos,
   applyDongMemoRestore,
   mergeDongMemoStores,
+  newerDongMemoRestore,
   parseDongMemos,
   saveDongMemoDraft,
   saveDongMemoPanelOpen,
@@ -62,6 +63,14 @@ test("dong memos stay on this device and stay out of shared polygon data", async
   assert.match(memoJs, /__dongMemoSearchResult/);
   assert.match(memoJs, /applyDongMemoRestore/);
   assert.match(memoJs, /fitPanelAboveResult|maxHeight/);
+  assert.match(memoJs, /Math\.max\(0, available\)/);
+  assert.match(memoJs, /overlapsX/);
+  assert.match(memoJs, /restoreAt/);
+  assert.match(memoJs, /visualViewport/);
+  assert.match(memoJs, /orientationchange/);
+  assert.match(memoJs, /devicePosture/);
+  assert.doesNotMatch(memoJs, /setInterval/);
+  assert.match(css, /#memo-search \{[^}]*min-height:\s*44px/);
   assert.doesNotMatch(memoJs, /fetch\(|XMLHttpRequest|sendBeacon/);
   assert.doesNotMatch(sw, /dong-memos|localStorage/);
   assert.match(pages, /js\/dong-memo\.js/);
@@ -143,7 +152,9 @@ test("dong memos stay on this device and stay out of shared polygon data", async
     40
   );
   assert.equal(restored.memos.length, 1);
-  assert.equal(restored.deleted.gone, 40);
+  assert.equal(restored.deleted.gone, 41);
+  assert.equal(restored.restoreAt, 41);
+  assert.equal(restored.memos[0].updatedAt, 41);
   const otherTab = mergeDongMemoStores(
     {
       memos: [
@@ -156,4 +167,53 @@ test("dong memos stay on this device and stay out of shared polygon data", async
   );
   assert.equal(otherTab.memos.some((memo) => memo.id === "gone"), false);
   assert.equal(otherTab.memos.some((memo) => memo.id === "keep"), true);
+
+  const revived = applyDongMemoRestore(
+    {
+      memos: [],
+      deleted: { back: 80 },
+      restoreAt: 20,
+    },
+    { memos: [{ id: "back", text: "다시 살림", pinned: false, createdAt: 1, updatedAt: 5 }], deleted: {} },
+    90
+  );
+  assert.equal(revived.memos[0].updatedAt, 91);
+  assert.equal(revived.deleted.back, undefined);
+  assert.equal(revived.restoreAt, 91);
+  const tabWithTombstone = mergeDongMemoStores(
+    { memos: [], deleted: { back: 80 }, restoreAt: 20 },
+    revived
+  );
+  assert.equal(newerDongMemoRestore(
+    { memos: [], deleted: { back: 80 }, restoreAt: 20 },
+    revived
+  ).restoreAt, 91);
+  assert.equal(tabWithTombstone.restoreAt, 91);
+  assert.equal(tabWithTombstone.memos.some((memo) => memo.id === "back"), true);
+  assert.equal(tabWithTombstone.deleted.back, undefined);
+
+  const older = applyDongMemoRestore(
+    {
+      memos: [{ id: "edit", text: "나중에 고친 글", pinned: false, createdAt: 1, updatedAt: 70 }],
+      deleted: {},
+      restoreAt: 20,
+    },
+    { memos: [{ id: "edit", text: "백업 글", pinned: false, createdAt: 1, updatedAt: 5 }], deleted: {} },
+    90
+  );
+  assert.equal(older.memos[0].text, "백업 글");
+  assert.equal(older.memos[0].updatedAt, 91);
+  const tabWithNewerEdit = mergeDongMemoStores(
+    { memos: [{ id: "edit", text: "나중에 고친 글", pinned: false, createdAt: 1, updatedAt: 70 }], deleted: {}, restoreAt: 20 },
+    older
+  );
+  assert.equal(tabWithNewerEdit.memos[0].text, "백업 글");
+  assert.equal(tabWithNewerEdit.restoreAt, 91);
+
+  const laterEdit = mergeDongMemoStores(older, {
+    memos: [{ id: "edit", text: "복원 뒤에 고침", pinned: false, createdAt: 1, updatedAt: 120 }],
+    deleted: {},
+    restoreAt: 91,
+  });
+  assert.equal(laterEdit.memos[0].text, "복원 뒤에 고침");
 });

@@ -37,7 +37,7 @@ export function normalizeDongMemo(raw) {
 }
 
 export function parseDongMemoStore(json) {
-  if (!json) return { memos: [], deleted: {} };
+  if (!json) return { memos: [], deleted: {}, restoreAt: 0 };
   try {
     const data = typeof json === "string" ? JSON.parse(json) : json;
     const rows = Array.isArray(data) ? data : data && Array.isArray(data.memos) ? data.memos : [];
@@ -51,9 +51,10 @@ export function parseDongMemoStore(json) {
     return {
       memos: rows.map(normalizeDongMemo).filter(Boolean),
       deleted,
+      restoreAt: Number(data && data.restoreAt) || 0,
     };
   } catch (err) {
-    return { memos: [], deleted: {} };
+    return { memos: [], deleted: {}, restoreAt: 0 };
   }
 }
 
@@ -61,11 +62,12 @@ export function parseDongMemos(json) {
   return parseDongMemoStore(json).memos;
 }
 
-export function serializeDongMemos(memos, deleted = {}) {
+export function serializeDongMemos(memos, deleted = {}, restoreAt = 0) {
   return JSON.stringify({
     v: 1,
     memos: (memos || []).map(normalizeDongMemo).filter(Boolean),
     deleted: deleted && typeof deleted === "object" ? deleted : {},
+    restoreAt: Number(restoreAt) || 0,
   });
 }
 
@@ -86,6 +88,14 @@ export function isDongMemoBackup(json) {
 export function mergeDongMemoStores(left, right) {
   const a = left && Array.isArray(left.memos) ? left : parseDongMemoStore(left);
   const b = right && Array.isArray(right.memos) ? right : parseDongMemoStore(right);
+  const newer = newerDongMemoRestore(a, b);
+  if (newer) {
+    return {
+      memos: (newer.memos || []).map(normalizeDongMemo).filter(Boolean),
+      deleted: { ...(newer.deleted || {}) },
+      restoreAt: Number(newer.restoreAt) || 0,
+    };
+  }
   const deleted = { ...(a.deleted || {}) };
   for (const [id, stamp] of Object.entries(b.deleted || {})) {
     deleted[id] = Math.max(Number(deleted[id]) || 0, Number(stamp) || 0);
@@ -98,31 +108,56 @@ export function mergeDongMemoStores(left, right) {
     if (!prev || row.updatedAt >= prev.updatedAt) byId.set(row.id, row);
   }
   const memos = [...byId.values()].filter((memo) => !(deleted[memo.id] >= memo.updatedAt));
-  return { memos, deleted };
+  return { memos, deleted, restoreAt: Math.max(Number(a.restoreAt) || 0, Number(b.restoreAt) || 0) };
+}
+
+export function newerDongMemoRestore(left, right) {
+  const a = Number(left && left.restoreAt) || 0;
+  const b = Number(right && right.restoreAt) || 0;
+  if (a === b) return null;
+  return a > b ? left : right;
 }
 
 export function applyDongMemoRestore(currentStore, backupStore, now = Date.now()) {
   const current = currentStore && Array.isArray(currentStore.memos) ? currentStore : parseDongMemoStore(currentStore);
   const backup = backupStore && Array.isArray(backupStore.memos) ? backupStore : parseDongMemoStore(backupStore);
-  const keep = new Set((backup.memos || []).map((memo) => memo.id));
-  const deleted = { ...(backup.deleted || {}) };
-  for (const memo of current.memos || []) {
-    if (!memo || keep.has(memo.id)) continue;
-    deleted[memo.id] = Math.max(Number(deleted[memo.id]) || 0, Number(memo.updatedAt) || 0, now);
+  const latest = Math.max(
+    now,
+    Number(current.restoreAt) || 0,
+    ...(current.memos || []).map((memo) => Number(memo.updatedAt) || 0),
+    ...Object.values(current.deleted || {}).map((value) => Number(value) || 0),
+    ...(backup.memos || []).map((memo) => Number(memo.updatedAt) || 0)
+  );
+  const stamp = latest + 1;
+  const keep = new Set((backup.memos || []).map((memo) => memo && memo.id).filter(Boolean));
+  const deleted = {};
+  const absent = new Set([
+    ...Object.keys(current.deleted || {}),
+    ...Object.keys(backup.deleted || {}),
+    ...(current.memos || []).map((memo) => memo && memo.id).filter(Boolean),
+  ]);
+  for (const id of absent) {
+    if (!keep.has(id)) deleted[id] = stamp;
   }
   return {
-    memos: (backup.memos || []).map(normalizeDongMemo).filter(Boolean),
+    memos: (backup.memos || []).map((memo) =>
+      normalizeDongMemo({
+        ...memo,
+        updatedAt: stamp,
+      })
+    ).filter(Boolean),
     deleted,
+    restoreAt: stamp,
   };
 }
 
 export function loadDongMemoStore(storage) {
   const store = storeOf(storage);
-  if (!store) return { memos: [], deleted: {} };
+  if (!store) return { memos: [], deleted: {}, restoreAt: 0 };
   try {
     return parseDongMemoStore(store.getItem(DONG_MEMOS_KEY) || "");
   } catch (err) {
-    return { memos: [], deleted: {} };
+    return { memos: [], deleted: {}, restoreAt: 0 };
   }
 }
 
@@ -130,11 +165,13 @@ export function loadDongMemos(storage) {
   return loadDongMemoStore(storage).memos;
 }
 
-export function saveDongMemoStore(memos, deleted = {}, storage) {
+export function saveDongMemoStore(memos, deleted = {}, storage, restoreAt) {
   const store = storeOf(storage);
   if (!store) return false;
   try {
-    store.setItem(DONG_MEMOS_KEY, serializeDongMemos(memos, deleted));
+    const previous = loadDongMemoStore(storage);
+    const stamp = restoreAt == null ? previous.restoreAt || 0 : restoreAt;
+    store.setItem(DONG_MEMOS_KEY, serializeDongMemos(memos, deleted, stamp));
     return true;
   } catch (err) {
     return false;
@@ -286,6 +323,7 @@ export function bindDongMemoUi(win = globalThis) {
   let store = loadDongMemoStore();
   let memos = store.memos;
   let deleted = store.deleted;
+  let restoreAt = store.restoreAt || 0;
   let preferredOpen = loadDongMemoPanelOpen();
   let open = preferredOpen;
   let searchHidesPanel = false;
@@ -299,11 +337,23 @@ export function bindDongMemoUi(win = globalThis) {
     statusEl.textContent = message || "";
   };
 
+  const adoptStore = (next) => {
+    memos = next.memos || [];
+    deleted = next.deleted || {};
+    restoreAt = next.restoreAt || 0;
+  };
+
   const persist = () => {
-    const merged = mergeDongMemoStores(loadDongMemoStore(), { memos, deleted });
-    memos = merged.memos;
-    deleted = merged.deleted;
-    saveDongMemoStore(memos, deleted);
+    const stored = loadDongMemoStore();
+    const restored = newerDongMemoRestore(stored, { memos, deleted, restoreAt });
+    if (restored) {
+      adoptStore(restored);
+      saveDongMemoStore(memos, deleted, undefined, restoreAt);
+      return;
+    }
+    const merged = mergeDongMemoStores(stored, { memos, deleted, restoreAt });
+    adoptStore(merged);
+    saveDongMemoStore(memos, deleted, undefined, restoreAt);
   };
   const schedulePersist = () => {
     if (saveTimer) win.clearTimeout(saveTimer);
@@ -321,10 +371,13 @@ export function bindDongMemoUi(win = globalThis) {
       return;
     }
     const place = () => {
-      const cardTop = card.getBoundingClientRect().top;
-      const panelTop = panel.getBoundingClientRect().top;
-      const available = Math.floor(cardTop - panelTop - 8);
-      panel.style.maxHeight = `${Math.max(140, available)}px`;
+      panel.style.maxHeight = "";
+      const cardRect = card.getBoundingClientRect();
+      const panelRect = panel.getBoundingClientRect();
+      const overlapsX = panelRect.left < cardRect.right - 1 && panelRect.right > cardRect.left + 1;
+      if (!overlapsX) return;
+      const available = Math.floor(cardRect.top - panelRect.top - 8);
+      panel.style.maxHeight = `${Math.max(0, available)}px`;
     };
     place();
     if (typeof win.requestAnimationFrame === "function") win.requestAnimationFrame(place);
@@ -477,9 +530,8 @@ export function bindDongMemoUi(win = globalThis) {
       }
       if (typeof win.confirm === "function" && !win.confirm(DONG_MEMO_RESTORE_CONFIRM)) return;
       const restored = applyDongMemoRestore(loadDongMemoStore(), parseDongMemoStore(text));
-      memos = restored.memos;
-      deleted = restored.deleted;
-      saveDongMemoStore(memos, deleted);
+      adoptStore(restored);
+      saveDongMemoStore(memos, deleted, undefined, restoreAt);
       showStatus("");
       render();
     });
@@ -538,20 +590,49 @@ export function bindDongMemoUi(win = globalThis) {
   });
   win.addEventListener("storage", (event) => {
     if (!event || event.key !== DONG_MEMOS_KEY) return;
-    const merged = mergeDongMemoStores({ memos, deleted }, loadDongMemoStore());
-    memos = merged.memos;
-    deleted = merged.deleted;
+    const stored = loadDongMemoStore();
+    const restored = newerDongMemoRestore(stored, { memos, deleted, restoreAt });
+    if (restored && restored.restoreAt === stored.restoreAt) adoptStore(stored);
+    else adoptStore(mergeDongMemoStores({ memos, deleted, restoreAt }, stored));
     if (open) render();
   });
+
+  const fitRechecksMs = [60, 240, 600];
+  let fitTimers = [];
+  const scheduleFit = () => {
+    fitPanelAboveResult();
+    if (typeof win.requestAnimationFrame === "function") {
+      win.requestAnimationFrame(() => fitPanelAboveResult());
+    }
+    for (const id of fitTimers) win.clearTimeout(id);
+    fitTimers = fitRechecksMs.map((delay) => win.setTimeout(() => fitPanelAboveResult(), delay));
+  };
+  win.addEventListener("resize", scheduleFit);
+  win.addEventListener("orientationchange", scheduleFit);
+  win.addEventListener("pageshow", scheduleFit);
+  if (win.visualViewport) {
+    win.visualViewport.addEventListener("resize", scheduleFit);
+    win.visualViewport.addEventListener("scroll", scheduleFit);
+  }
+  if (win.screen && win.screen.orientation && typeof win.screen.orientation.addEventListener === "function") {
+    win.screen.orientation.addEventListener("change", scheduleFit);
+  }
+  if (win.navigator && win.navigator.devicePosture && typeof win.navigator.devicePosture.addEventListener === "function") {
+    win.navigator.devicePosture.addEventListener("change", scheduleFit);
+  }
+  if (typeof win.ResizeObserver === "function" && doc.documentElement) {
+    new win.ResizeObserver(scheduleFit).observe(doc.documentElement);
+  }
 
   applyOpen();
   if (typeof win !== "undefined") {
     win.__dongMemos = () => memos.slice();
     win.__dongMemoOpen = () => open;
     win.__dongMemoReload = () => {
-      const merged = mergeDongMemoStores({ memos, deleted }, loadDongMemoStore());
-      memos = merged.memos;
-      deleted = merged.deleted;
+      const stored = loadDongMemoStore();
+      const restored = newerDongMemoRestore(stored, { memos, deleted, restoreAt });
+      if (restored && restored.restoreAt === stored.restoreAt) adoptStore(stored);
+      else adoptStore(mergeDongMemoStores({ memos, deleted, restoreAt }, stored));
       if (open) render();
     };
     win.__dongMemoSearchResult = (visible) => {
