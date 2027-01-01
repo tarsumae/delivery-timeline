@@ -327,6 +327,7 @@ export function bindDongMemoUi(win = globalThis) {
   let preferredOpen = loadDongMemoPanelOpen();
   let open = preferredOpen;
   let searchHidesPanel = false;
+  let pinHidesPanel = false;
   let query = "";
   let recognition = null;
   let saveTimer = 0;
@@ -384,7 +385,7 @@ export function bindDongMemoUi(win = globalThis) {
   };
 
   const applyOpen = () => {
-    const visible = preferredOpen && !searchHidesPanel;
+    const visible = preferredOpen && !searchHidesPanel && !pinHidesPanel;
     open = visible;
     panel.hidden = !visible;
     if (toggle) {
@@ -637,6 +638,10 @@ export function bindDongMemoUi(win = globalThis) {
     };
     win.__dongMemoSearchResult = (visible) => {
       searchHidesPanel = !!visible;
+      applyOpen();
+    };
+    win.__dongMemoPinPanel = (visible) => {
+      pinHidesPanel = !!visible;
       applyOpen();
     };
     win.__dongMemoFitPanel = fitPanelAboveResult;

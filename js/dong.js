@@ -12,6 +12,7 @@ import {
 } from "./timeline.js";
 import { bindDongPwa } from "./dong-pwa.js";
 import { addDongMemoText, bindDongMemoUi } from "./dong-memo.js";
+import { bindDongPinUi, dongSearchPinsVisible, rememberDongSearchPin } from "./dong-pins.js";
 
 export const DISTRICT_ORDER = [
   "매탄1동",
@@ -2285,7 +2286,9 @@ function showSearchHit(picked) {
   addressSearch.picked = picked;
   addressSearch.view = view;
   clearSearchMarker();
-  if (addressSearch.map && window.naver && naver.maps && naver.maps.Marker && view.ok) {
+  if (view.ok) rememberDongSearchPin(view);
+  const savedPinShown = view.ok && dongSearchPinsVisible();
+  if (!savedPinShown && addressSearch.map && window.naver && naver.maps && naver.maps.Marker && view.ok) {
     const position = new naver.maps.LatLng(view.lat, view.lon);
     addressSearch.marker = new naver.maps.Marker({
       map: addressSearch.map,
@@ -2298,6 +2301,9 @@ function showSearchHit(picked) {
         anchor: new naver.maps.Point(11, 22),
       },
     });
+  }
+  if (addressSearch.map && window.naver && naver.maps && view.ok) {
+    const position = new naver.maps.LatLng(view.lat, view.lon);
     try {
       if (typeof addressSearch.map.morph === "function") {
         addressSearch.map.morph(position, ADDRESS_SEARCH_ZOOM);
@@ -2650,6 +2656,7 @@ async function boot() {
   naver.maps.Event.addListener(map, "click", (event) => handleMapClick(event));
   bindDrawUi();
   bindAddressSearchUi(map, districts);
+  bindDongPinUi(map);
   await applyIncomingDongShare();
   renderDrawn();
   fitDistricts(map, bounds);
