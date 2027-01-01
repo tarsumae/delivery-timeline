@@ -1327,6 +1327,15 @@ function syncDrawUi() {
   }
 }
 
+function syncSearchPinDrawMode() {
+  if (typeof document !== "undefined" && document.body) {
+    document.body.classList.toggle("is-zone-drawing", !!draw.mode);
+  }
+  if (typeof window !== "undefined" && typeof window.__dongPinDrawMode === "function") {
+    window.__dongPinDrawMode(!!draw.mode);
+  }
+}
+
 function setDrawMode(on) {
   draw.mode = !!on;
   draw.placingLabel = false;
@@ -1337,6 +1346,7 @@ function setDrawMode(on) {
   }
   persistDraw();
   renderDrawn();
+  syncSearchPinDrawMode();
 }
 
 function toggleDrawnVisibility() {
@@ -1376,6 +1386,7 @@ function finishDraft() {
   draw.placingLabel = false;
   persistDraw();
   renderDrawn();
+  syncSearchPinDrawMode();
 }
 
 function deleteSelectedDrawn() {
@@ -1544,6 +1555,7 @@ function applyImportedPolygons(polygons) {
   draw.selectedId = null;
   draw.zonesHidden = false;
   draw.placingLabel = false;
+  syncSearchPinDrawMode();
   persistDraw();
   renderDrawn();
 }
@@ -1591,6 +1603,7 @@ function restoreLocalZonesFromShare() {
   draw.selectedId = null;
   draw.zonesHidden = false;
   draw.placingLabel = false;
+  syncSearchPinDrawMode();
   sharePreview.active = false;
   sharePreview.localPolygons = [];
   sharePreview.localDraft = [];
@@ -1634,6 +1647,7 @@ async function applyIncomingDongShare() {
   draw.placingLabel = false;
   if (plan.save) persistDraw();
   renderDrawn();
+  syncSearchPinDrawMode();
 }
 
 let menuOpen = false;

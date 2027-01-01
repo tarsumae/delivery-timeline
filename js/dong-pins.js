@@ -422,31 +422,44 @@ export function bindDongPinUi(map, win = globalThis) {
     markers.clear();
   };
 
+  const drawingNow = () => !!(doc.body && doc.body.classList.contains("is-zone-drawing"));
+
+  const compactPins = () => {
+    const zoom = map && typeof map.getZoom === "function" ? Number(map.getZoom()) : 17;
+    return Number.isFinite(zoom) && zoom < 15;
+  };
+
   const renderMarkers = () => {
     clearMarkers();
     if (!visible || !map || !win.naver || !win.naver.maps || !win.naver.maps.Marker) return;
+    const drawing = drawingNow();
+    const compact = compactPins();
+    const size = compact ? 14 : 30;
     for (const pin of pins) {
+      const classes = ["saved-pin"];
+      if (compact) classes.push("is-compact");
+      if (drawing) classes.push("is-drawing");
       const marker = new win.naver.maps.Marker({
         map,
         position: new win.naver.maps.LatLng(pin.lat, pin.lon),
-        clickable: true,
+        clickable: !drawing,
         zIndex: 60,
         icon: {
-          content: '<div class="saved-pin"></div>',
-          size: new win.naver.maps.Size(30, 30),
-          anchor: new win.naver.maps.Point(15, 15),
+          content: `<div class="${classes.join(" ")}"></div>`,
+          size: new win.naver.maps.Size(size, size),
+          anchor: new win.naver.maps.Point(size / 2, size / 2),
         },
       });
-      if (win.naver.maps.Event && typeof win.naver.maps.Event.addListener === "function") {
+      if (!drawing && win.naver.maps.Event && typeof win.naver.maps.Event.addListener === "function") {
         win.naver.maps.Event.addListener(marker, "click", () => {
-          const drawPanel = doc.getElementById("draw-panel");
-          if (drawPanel && !drawPanel.hidden) return;
+          if (drawingNow()) return;
           openPopup(pin);
         });
       }
       markers.set(pin.id, marker);
     }
-    if (selectedId && !pins.some((pin) => pin.id === selectedId)) closePopup();
+    if (drawing) closePopup();
+    else if (selectedId && !pins.some((pin) => pin.id === selectedId)) closePopup();
     else placePopup();
   };
 
@@ -531,12 +544,34 @@ export function bindDongPinUi(map, win = globalThis) {
     if (open) renderList();
   };
 
+  const fitPanelAboveResult = () => {
+    if (!panel) return;
+    const card = doc.getElementById("search-result");
+    if (panel.hidden || !card || card.hidden) {
+      panel.style.maxHeight = "";
+      return;
+    }
+    const place = () => {
+      panel.style.maxHeight = "";
+      const cardRect = card.getBoundingClientRect();
+      const panelRect = panel.getBoundingClientRect();
+      const overlapsX = panelRect.left < cardRect.right - 1 && panelRect.right > cardRect.left + 1;
+      if (!overlapsX) return;
+      const available = Math.floor(cardRect.top - panelRect.top - 8);
+      panel.style.maxHeight = `${Math.max(0, available)}px`;
+    };
+    place();
+    if (typeof win.requestAnimationFrame === "function") win.requestAnimationFrame(place);
+  };
+
   const setOpen = (next) => {
     open = !!next;
     panel.hidden = !open;
+    if (open) closePopup();
     if (doc.body) doc.body.classList.toggle("is-pin-open", open);
     if (typeof win.__dongMemoPinPanel === "function") win.__dongMemoPinPanel(open);
     if (open) renderList();
+    fitPanelAboveResult();
   };
 
   const deletePin = (id) => {
@@ -651,12 +686,53 @@ export function bindDongPinUi(map, win = globalThis) {
   });
   const schedulePlace = () => {
     placePopup();
-    if (typeof win.requestAnimationFrame === "function") win.requestAnimationFrame(placePopup);
+    fitPanelAboveResult();
+    if (typeof win.requestAnimationFrame === "function") {
+      win.requestAnimationFrame(() => {
+        placePopup();
+        fitPanelAboveResult();
+      });
+    }
   };
-  win.addEventListener("resize", schedulePlace);
-  win.addEventListener("orientationchange", schedulePlace);
+  const fitRechecksMs = [60, 240, 600];
+  let fitTimers = [];
+  const scheduleFit = () => {
+    schedulePlace();
+    for (const id of fitTimers) win.clearTimeout(id);
+    fitTimers = fitRechecksMs.map((delay) => win.setTimeout(() => {
+      fitPanelAboveResult();
+      placePopup();
+    }, delay));
+  };
+  win.addEventListener("resize", scheduleFit);
+  win.addEventListener("orientationchange", scheduleFit);
+  win.addEventListener("pageshow", scheduleFit);
+  if (win.visualViewport) {
+    win.visualViewport.addEventListener("resize", scheduleFit);
+    win.visualViewport.addEventListener("scroll", scheduleFit);
+  }
+  if (win.screen && win.screen.orientation && typeof win.screen.orientation.addEventListener === "function") {
+    win.screen.orientation.addEventListener("change", scheduleFit);
+  }
+  if (win.navigator && win.navigator.devicePosture && typeof win.navigator.devicePosture.addEventListener === "function") {
+    win.navigator.devicePosture.addEventListener("change", scheduleFit);
+  }
+  if (typeof win.ResizeObserver === "function" && doc.documentElement) {
+    new win.ResizeObserver(scheduleFit).observe(doc.documentElement);
+  }
+  const resultCard = doc.getElementById("search-result");
+  if (resultCard && typeof win.MutationObserver === "function") {
+    new win.MutationObserver(() => fitPanelAboveResult()).observe(resultCard, { attributes: true, attributeFilter: ["hidden"] });
+  }
+  const memoPanel = doc.getElementById("memo-panel");
+  if (memoPanel && typeof win.MutationObserver === "function") {
+    new win.MutationObserver(() => {
+      if (!memoPanel.hidden) closePopup();
+    }).observe(memoPanel, { attributes: true, attributeFilter: ["hidden"] });
+  }
   if (map && win.naver && win.naver.maps && win.naver.maps.Event) {
     win.naver.maps.Event.addListener(map, "idle", placePopup);
+    win.naver.maps.Event.addListener(map, "zoom_changed", () => renderMarkers());
     win.naver.maps.Event.addListener(map, "click", () => closePopup());
   }
   doc.addEventListener("keydown", (event) => {
@@ -667,6 +743,11 @@ export function bindDongPinUi(map, win = globalThis) {
   win.__dongPinReload = reload;
   win.__dongSearchPins = () => pins.slice();
   win.__dongPinOpen = () => open;
+  win.__dongPinDrawMode = () => {
+    if (drawingNow()) closePopup();
+    renderMarkers();
+  };
+  win.__dongPinFitPanel = fitPanelAboveResult;
   render();
   return { setOpen, persist };
 }

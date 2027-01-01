@@ -819,6 +819,25 @@ body.is-menu-open .addr-listen {
   box-shadow: 0 0 0 2px #134E4A, 0 2px 8px rgba(28, 25, 23, 0.35);
 }
 
+.saved-pin.is-compact {
+  width: 14px;
+  height: 14px;
+  border-width: 2px;
+  box-shadow: 0 0 0 1px #134E4A, 0 1px 4px rgba(28, 25, 23, 0.35);
+}
+
+.saved-pin.is-drawing,
+body.is-zone-drawing .saved-pin {
+  pointer-events: none;
+}
+
+.pin-panel .pin-head,
+.pin-panel .memo-privacy,
+.pin-panel .memo-backup,
+.pin-panel .memo-status {
+  flex: 0 0 auto;
+}
+
 .pin-panel {
   z-index: 8;
 }
