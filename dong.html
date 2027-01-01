@@ -64,6 +64,25 @@
       <input id="memo-import-file" type="file" accept="application/json,.json" hidden>
     </div>
   </aside>
+  <aside id="pin-panel" class="memo-panel pin-panel" hidden>
+    <div class="memo-head pin-head">
+      <h2>검색 핀</h2>
+      <button type="button" id="pin-fold-btn" aria-label="검색 핀 접기">접기</button>
+    </div>
+    <p class="memo-privacy">검색한 주소는 이 폰에만 남습니다.</p>
+    <p id="pin-status" class="memo-status" hidden></p>
+    <div class="memo-backup">
+      <button type="button" id="pin-visible-btn" aria-pressed="true">핀 숨기기</button>
+      <button type="button" id="pin-clear-btn">모두 지우기</button>
+    </div>
+    <ul id="pin-list" class="memo-list"></ul>
+    <div class="memo-backup">
+      <button type="button" id="pin-export">백업</button>
+      <button type="button" id="pin-import">복원</button>
+      <input id="pin-import-file" type="file" accept="application/json,.json" hidden>
+    </div>
+  </aside>
+  <div id="pin-popup" class="pin-popup" hidden></div>
   <aside id="menu-panel" class="menu-panel" hidden>
     <div class="menu-head">
       <h1>행정동 배송권역</h1>
@@ -79,6 +98,7 @@
     <div class="menu-actions">
       <button type="button" id="fit-btn">전체</button>
       <button type="button" id="memo-menu-btn">메모</button>
+      <button type="button" id="pin-menu-btn">검색 핀</button>
     </div>
     <div class="draw-launch">
       <button id="draw-btn" type="button" aria-pressed="false">그리기</button>

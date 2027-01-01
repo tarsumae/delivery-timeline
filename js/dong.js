@@ -12,6 +12,7 @@ import {
 } from "./timeline.js";
 import { bindDongPwa } from "./dong-pwa.js";
 import { addDongMemoText, bindDongMemoUi } from "./dong-memo.js";
+import { bindDongPinUi, dongSearchPinsVisible, rememberDongSearchPin } from "./dong-pins.js";
 
 export const DISTRICT_ORDER = [
   "매탄1동",
@@ -1326,6 +1327,15 @@ function syncDrawUi() {
   }
 }
 
+function syncSearchPinDrawMode() {
+  if (typeof document !== "undefined" && document.body) {
+    document.body.classList.toggle("is-zone-drawing", !!draw.mode);
+  }
+  if (typeof window !== "undefined" && typeof window.__dongPinDrawMode === "function") {
+    window.__dongPinDrawMode(!!draw.mode);
+  }
+}
+
 function setDrawMode(on) {
   draw.mode = !!on;
   draw.placingLabel = false;
@@ -1336,6 +1346,7 @@ function setDrawMode(on) {
   }
   persistDraw();
   renderDrawn();
+  syncSearchPinDrawMode();
 }
 
 function toggleDrawnVisibility() {
@@ -1375,6 +1386,7 @@ function finishDraft() {
   draw.placingLabel = false;
   persistDraw();
   renderDrawn();
+  syncSearchPinDrawMode();
 }
 
 function deleteSelectedDrawn() {
@@ -1543,6 +1555,7 @@ function applyImportedPolygons(polygons) {
   draw.selectedId = null;
   draw.zonesHidden = false;
   draw.placingLabel = false;
+  syncSearchPinDrawMode();
   persistDraw();
   renderDrawn();
 }
@@ -1590,6 +1603,7 @@ function restoreLocalZonesFromShare() {
   draw.selectedId = null;
   draw.zonesHidden = false;
   draw.placingLabel = false;
+  syncSearchPinDrawMode();
   sharePreview.active = false;
   sharePreview.localPolygons = [];
   sharePreview.localDraft = [];
@@ -1633,6 +1647,7 @@ async function applyIncomingDongShare() {
   draw.placingLabel = false;
   if (plan.save) persistDraw();
   renderDrawn();
+  syncSearchPinDrawMode();
 }
 
 let menuOpen = false;
@@ -2285,7 +2300,9 @@ function showSearchHit(picked) {
   addressSearch.picked = picked;
   addressSearch.view = view;
   clearSearchMarker();
-  if (addressSearch.map && window.naver && naver.maps && naver.maps.Marker && view.ok) {
+  if (view.ok) rememberDongSearchPin(view);
+  const savedPinShown = view.ok && dongSearchPinsVisible();
+  if (!savedPinShown && addressSearch.map && window.naver && naver.maps && naver.maps.Marker && view.ok) {
     const position = new naver.maps.LatLng(view.lat, view.lon);
     addressSearch.marker = new naver.maps.Marker({
       map: addressSearch.map,
@@ -2298,6 +2315,9 @@ function showSearchHit(picked) {
         anchor: new naver.maps.Point(11, 22),
       },
     });
+  }
+  if (addressSearch.map && window.naver && naver.maps && view.ok) {
+    const position = new naver.maps.LatLng(view.lat, view.lon);
     try {
       if (typeof addressSearch.map.morph === "function") {
         addressSearch.map.morph(position, ADDRESS_SEARCH_ZOOM);
@@ -2650,6 +2670,7 @@ async function boot() {
   naver.maps.Event.addListener(map, "click", (event) => handleMapClick(event));
   bindDrawUi();
   bindAddressSearchUi(map, districts);
+  bindDongPinUi(map);
   await applyIncomingDongShare();
   renderDrawn();
   fitDistricts(map, bounds);
